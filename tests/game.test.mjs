@@ -90,14 +90,14 @@ test('三目标停顿回中，交换时以松手时间判定',()=>{
 test('Boss 进度保留并进入无限关，连剪单次基础分封顶 200',()=>{
   const g=start(10)
   g.combo=12
-  cut(g)
+  cut(g,150)
   assert.equal(g.score,200)
   g.tick(g.ended+g.cutDuration)
   g.press(9000,0);g.release(9400)
   assert.equal(g.wins,1);assert.equal(g.lives,2)
   for(let i=0;i<2;i++){
     const time=g.ended+g.cutDuration+150
-    g.tick(time);g.press(time,0);g.tick(time+300);cut(g)
+    g.tick(time);g.press(time,0);g.tick(time+300);cut(g,150)
   }
   assert.equal(g.score,910)
   g.tick(g.ended+g.cutDuration);assert.equal(g.level.n,11)
@@ -337,7 +337,7 @@ test('同一关继续剪和无限关切换时，出场动画与目标个数匹�
   for(let n=1;n<31;n++){
     const g=start(n)
     const count=g.level.count
-    cut(g)
+    cut(g,100)
     const before=g.cleared
     g.tick(g.ended+g.cutDuration)
     assert.equal(g.entry.keep,count===g.level.count||count===1?count:0)
@@ -401,7 +401,14 @@ test('追剪成功保留交错姿态和反应时间，演出后按换位结果�
     assert.ok(Math.abs(pose.slot-.5)<.12)
     assert.ok(Math.abs(pose.depth)>.9)
     assert.equal(g.wins,1)
-    g.tick(g.ended+g.cutDuration)
+    const resume=g.ended+30000
+    g.tick(resume)
+    assert.equal(g.result,'cut')
+    assert.equal(g.motionTime(resume),g.motionTime(during))
+    assert.ok(g.press(resume,120))
+    g.tick(resume+450)
+    assert.ok(g.motionTime(resume+450)>g.motionTime(during))
+    g.tick(resume+610)
     assert.deepEqual(g.cast,[1,0,2])
     assert.equal(g.entry.regrow,1-target)
     assert.equal(g.chaseCut,null)
@@ -418,7 +425,7 @@ test('非目标移动、已结束的换位与错剪不触发追剪庆祝',()=>{
   }
 })
 
-test('移动剪中后可按原有间隔直接开始下一轮，不重复计分',()=>{
+test('移动剪中后短按和取消保留结果，再次按住衔接下一轮，不重复计分',()=>{
   const g=start(6)
   g.round.target=1
   g.round.moves=[{at:g.round.ignite+320,left:0,duration:290}]
@@ -426,8 +433,36 @@ test('移动剪中后可按原有间隔直接开始下一轮，不重复计分',
   assert.ok(g.chaseCut)
   assert.equal(g.press(g.ended+879,100),false)
   assert.equal(g.press(g.ended+880,100),true)
+  assert.equal(g.release(g.ended+1020),'short')
+  g.tick(g.ended+5000)
+  assert.ok(g.chaseCut)
+  assert.ok(g.press(g.ended+5100,100))
+  g.cancel()
+  g.tick(g.ended+6000)
+  assert.equal(g.result,'cut')
+  assert.equal(g.lives,3)
+  const resume=g.ended+7000
+  assert.ok(g.press(resume,100))
+  g.tick(resume+610)
+  assert.equal(g.round,null)
+  g.tick(resume+910)
+  assert.ok(g.round)
+  assert.equal(g.wins,1)
+  assert.equal(g.level.n,6)
   assert.equal(g.score,100)
   assert.equal(g.wins,1)
   assert.equal(g.chaseCut,null)
   assert.deepEqual(g.cast,[1,0,2])
+})
+
+test('追剪达到通关次数时保持原来的自动升级',()=>{
+  const g=start(6)
+  g.wins=1
+  g.round.target=1
+  g.round.moves=[{at:g.round.ignite+320,left:0,duration:290}]
+  cut(g,470)
+  assert.ok(g.chaseCut)
+  g.tick(g.ended+2100)
+  assert.equal(g.level.n,7)
+  assert.equal(g.wins,0)
 })

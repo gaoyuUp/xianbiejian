@@ -4,6 +4,7 @@ import aim from '../sucai/svg/aim-control.svg?raw'
 import mouse from '../sucai/svg/mouse-cue.svg?raw'
 import touch from '../sucai/svg/touch-cue.svg?raw'
 import flame from '../sucai/svg/flame.svg?raw'
+import {showResults,showTarget} from './results.ts'
 import type {Game} from './game.ts'
 import type {Level} from './levels.ts'
 
@@ -20,7 +21,7 @@ const strings={
   showdown:['三只打火机，剪对三次','Three lighters, three rounds','ライター３個、３回成功しよう'],
   rushMode:['选好边，快手剪','Pick a side and cut fast','左右を選んですばやく切ろう'],
   endlessBoss:['三只打火机，过两轮','Three lighters, two rounds','ライター３個、２回成功しよう'],
-  title:['先别剪！','Snip on Spark!','まだ切るな！'],
+  title:['火线一剪','Fuse Flick','火花カット'],
   mouse:['按住左键，引线着火再松！','Hold until the fuse lights','左ボタン長押し、火がついたら離す'],
   touch:['长按屏幕，引线着火再松！','Hold until the fuse lights','画面を長押し、火がついたら離す'],
   short:['要长按哦！','Hold a little longer!','もっと長く押して！'],
@@ -30,6 +31,8 @@ const strings={
   chaseMouse:['按住左键滑动，追着火花剪','Hold and drag to follow the spark','左ボタン長押しで火花を追う'],
   switchFuse:['左右滑，换一根','Slide to change fuses','左右にスライドして選ぶ'],
   lastHeart:['最后一颗心！按住重试','Last heart! Hold to retry','最後のライフ！長押しで再挑戦'],
+  resume:['按住继续，还需剪断 # 次','Hold to continue · # left','長押しで続行・あと # 回'],
+  resuming:['继续按住，准备下一剪','Keep holding for the next cut','長押しのまま待とう'],
   more:['再剪断 # 次就过关','# more to clear','あと # 回でクリア'],
   aim2:['按住，左右滑动选线','Hold and slide left or right','長押しして左右にスライド'],
   aim3:['按住滑动，追着火花剪','Slide left, center or right','長押しで左・中央・右を選ぶ'],
@@ -90,7 +93,7 @@ export function language(value:string){
   lang.replaceChildren(new Option(tr('auto')+' ('+labels[system]+')','auto'),...labels.map((l,i)=>new Option(l,codes[i])))
   lang.value=value
   el('#locale').textContent=labels[locale]
-  const parts=locale===1?['Snip','on','Spark!']:Array.from(tr('title'))
+  const parts=locale===1?['Fuse','Flick']:Array.from(tr('title'))
   el('h1').classList.toggle('english',locale===1)
   el('h1').innerHTML=parts.map((s,i)=>'<span style="animation-delay:'+i*.085+'s">'+s+'</span>').join('')
   previous=''
@@ -102,10 +105,13 @@ export function update(g:Game,now:number,input:'mouse'|'touch'|'key',muted:boole
   const settled=g.failed&&now-g.ended>=g.blastDelay+1200
   const demo=g.down===null&&l.count>1
   const highlight=demo?(aim<-.48?0:aim>.48?l.count-1:-1):g.selected
-  const state=[highlight,settled,g.lateMs,g.retryAt,l.n,g.lives,g.score,g.selected,g.down,g.wins,result,g.over,fire,input,muted,hint,r?.seed].join()
+  const state=[highlight,settled,g.lateMs,g.resumeAt,g.retryAt,l.n,g.lives,g.score,g.selected,g.down,g.wins,result,g.over,fire,input,muted,hint,r?.seed].join()
   if(l.count>1&&!result)knob.style.transform='translateX('+(aim*33).toFixed(2)+'px)'
   if(state===previous)return
   previous=state
+  el('main').classList.toggle('finished',g.over)
+  el('#summary').hidden=!g.over
+  showTarget(g)
   el('main').classList.toggle('active',g.down!==null&&!settled)
   el('main').classList.toggle('settled',settled)
   el('main').classList.toggle('multi',l.count>1)
@@ -147,7 +153,7 @@ export function update(g:Game,now:number,input:'mouse'|'touch'|'key',muted:boole
     l.count===3?(input==='key'?'arrows':'switchFuse'):
     l.count===2?(g.selected<0?choose:'watch'):l.n===2?'fake':'wait'
   const message=el('section')
-  message.hidden=!result
+  message.hidden=!result||g.over
   message.classList.toggle('chase',!!g.chaseCut)
   el('#tip').textContent=hint||tr(tip)
   el('#actions').hidden=!g.over
@@ -168,7 +174,8 @@ export function update(g:Game,now:number,input:'mouse'|'touch'|'key',muted:boole
       const heading=g.chaseCut?tr('remaining')+' <b>'+(r.burn-reaction)+'</b> '+tr('ms')+'<br>':
         g.cleared?tr('next')+' <b>'+(l.n+1)+'</b><br>':''
       details.innerHTML=heading+tr('reaction')+' '+reaction+' '+tr('ms')
-      el('#tip').textContent=g.cleared?tr(lesson(g.book(l.n+1))):tr('more').replace('#',String(l.need-g.wins))
+      const next=g.waitingForHold?(g.resumeAt===null?'resume':'resuming'):'more'
+      el('#tip').textContent=hint||(g.cleared?tr(lesson(g.book(l.n+1))):tr(next).replace('#',String(l.need-g.wins)))
     }else{
       details.innerHTML=g.lateMs?tr('slow')+'<br><b>'+g.lateMs+'</b> '+tr('ms'):
         tr(result==='early'?'trueFire':result==='held'?'rush':'chooseFire')
@@ -177,35 +184,7 @@ export function update(g:Game,now:number,input:'mouse'|'touch'|'key',muted:boole
     if(g.over){
       el('#again').textContent=tr('again')
       el('#share').textContent=tr('share')
-      el('#copy').setAttribute('aria-label',tr('copy'))
-      el('#copy').textContent='⧉'
-      el('#tip').textContent=tr(l.n>9?'great':'over')+' · '+tr('combo')+' '+g.peak+(g.fastest?' · '+tr('speed')+' '+g.fastest+' ms':'')
+      showResults(g)
     }
   }
-}
-
-export async function share(g:Game){
-  const c=document.createElement('canvas')
-  c.width=800;c.height=1000
-  const ctx=c.getContext('2d')!
-  const bg=ctx.createRadialGradient(400,450,15,400,450,720)
-  bg.addColorStop(0,'#32baaa');bg.addColorStop(1,'#0a444e')
-  ctx.fillStyle=bg;ctx.fillRect(0,0,800,1000)
-  ctx.textAlign='center'
-  ctx.shadowOffsetY=7;ctx.shadowColor='#0a3f43'
-  const rows=[tr('title'),'✂',String(g.score),level(g.level.n).replace(/<\/?b>/g,'')+' · '+tr('combo')+' '+g.peak,tr('best')+' '+g.records.best]
-  rows.forEach((s,i)=>{
-    ctx.font='900 '+[85,145,154,48,42][i]+'px system-ui'
-    ctx.fillStyle=i===2?'#ffcf3a':'#fff4dc'
-    ctx.fillText(s,400,[185,390,600,744,825][i],760)
-  })
-  const blob=await new Promise<Blob>(resolve=>c.toBlob(b=>resolve(b!)))
-  const file=new File([blob],'snip.png',{type:'image/png'})
-  if(navigator.canShare?.({files:[file]})){
-    try{await navigator.share({files:[file],title:document.title});return}
-    catch(e){if((e as Error).name==='AbortError')return}
-  }
-  const a=document.createElement('a')
-  a.href=URL.createObjectURL(blob);a.download=file.name;a.click()
-  setTimeout(()=>URL.revokeObjectURL(a.href),5000)
 }

@@ -82,5 +82,5 @@ export function stage(canvas:HTMLCanvasElement){
   function lowerQuality(){
     if(dpr>1){dpr=Math.max(1,dpr-.25);resize()}
   }
-  return {renderer,scene,camera,key,glow,dim,map,lowerQuality}
+  return {renderer,scene,camera,key,glow,dim,map,lowerQuality,resize,resolution}
 }

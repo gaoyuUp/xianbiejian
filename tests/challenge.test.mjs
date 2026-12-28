@@ -1,0 +1,45 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import {targetScore,compareScore,challengeUrl} from '../src/challenge.ts'
+import {Game} from '../src/game.ts'
+
+test('挑战链接替换旧分数并去掉无关参数',()=>{
+  const url=challengeUrl('https://www.lingsouai.com/?beat=100&ref=123#hash',150)
+  assert.equal(url,'https://www.lingsouai.com/?beat=150')
+  assert.equal(targetScore(new URL(url).search),150)
+  assert.equal(targetScore('?beat=0'),0)
+  for(const v of ['','?beat=','?beat=-5','?beat=100.2','?beat=hello','?beat=99999999999999999'])assert.equal(targetScore(v),null)
+})
+test('只有严格超过好友分数才算获胜',()=>{
+  assert.equal(compareScore(149,150),'behind')
+  assert.equal(compareScore(150,150),'tie')
+  assert.equal(compareScore(151,150),'beaten')
+})
+test('早剪后长按复活重新入场，保留分数、关卡和剩余心数',()=>{
+  const g=new Game()
+  g.records.taught=true;g.level=g.book(4);g.score=630
+  g.press(0,120);g.release(400)
+  g.press(3400,120);g.tick(3700)
+  assert.equal(g.result,null)
+  assert.equal(g.entry.keep,0)
+  assert.equal(g.entry.changed,false)
+  assert.equal(g.level.n,4)
+  assert.equal(g.lives,2)
+  assert.equal(g.score,630)
+  assert.equal(g.time(3700),0)
+})
+test('结算统计准确保留本局数据与此前纪录',()=>{
+  const g=new Game()
+  g.records.best=100;g.press(0,100);g.tick(300)
+  g.release(500+g.round.ignite);g.tick(g.ended+1400)
+  for(let i=0;i<3;i++){
+    const now=g.ended+4000
+    g.press(now,100);g.tick(now+300);g.release(now+510)
+  }
+  g.tick(g.ended+g.blastDelay+1200)
+  assert.equal(g.over,true)
+  assert.equal(g.correct,1)
+  assert.equal(g.earlyCount,3)
+  assert.equal(g.previousBest,100)
+  assert.equal(g.records.best,150)
+})

@@ -4,7 +4,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#13867e">
-<title>先别剪！</title>
+<title>火线一剪</title>
+<style>
+html,body{margin:0;background-color:#0b484a}
+[hidden]{display:none!important}
+#loading{position:fixed;inset:0;z-index:10;display:grid;place-content:center;text-align:center;background:radial-gradient(ellipse 55vh 85vh,#31b5a5,#0b484a);color:#fff4dc;font:900 18px system-ui}
+#loading strong{font-size:clamp(32px,8vw,50px);text-shadow:0 4px #0a3f43}
+#loading i{height:9px;width:min(58vw,240px);background:#095353;border-radius:9px;margin:24px auto 14px;overflow:hidden}
+#loading span{display:block;width:8%;height:100%;border-radius:9px;background:repeating-linear-gradient(-50deg,#ffce34 0 10px,#ffe486 10px 20px);animation:load 1s linear infinite;transition:width .18s}
+@keyframes load{to{background-position:52px 0}}
+</style>
+<link rel="preload" as="fetch" href="./src/packed/cartoon-bomb.bin" crossorigin>
+<link rel="preload" as="fetch" href="./src/packed/fuse.bin" crossorigin>
+<link rel="preload" as="fetch" href="./src/packed/lighter.bin" crossorigin>
+<link rel="preload" as="fetch" href="./src/packed/scissors.bin" crossorigin>
 <link rel="icon" href="./sucai/svg/cut-mark.svg">
 <link rel="stylesheet" href="./src/style.css">
 </head>
@@ -23,6 +36,12 @@
     <div id="stats"></div>
   </aside>
   <h1></h1>
+  <div id="challenge" hidden></div>
+  <div id="summary" hidden aria-live="polite">
+    <h2></h2><p id="reason"></p>
+    <div id="scoreLabel"></div><b id="total"></b>
+    <div id="record"></div><div id="metrics"></div><div id="extra"></div>
+  </div>
   <div id="intro" hidden aria-live="polite"><div id="stageName"></div><div id="lesson"></div></div>
   <section aria-live="polite"><strong id="feedback"></strong><small id="details"></small></section>
   <div id="award" hidden></div>
@@ -30,11 +49,19 @@
     <div id="slider"></div>
     <div class="row"><span id="icon"></span><span id="tip" role="status"></span></div>
     <div id="actions" hidden>
-      <button id="again"></button><button id="share"></button><button id="copy" aria-label="复制链接">⧉</button>
+      <button id="again"></button><button id="share"></button>
     </div>
   </footer>
 </main>
-<div id="loading">✂</div>
+<dialog id="sharing" aria-labelledby="shareTitle">
+  <h2 id="shareTitle"></h2>
+  <img id="poster" alt="成绩海报">
+  <div id="options"><button id="send"></button><button id="download"></button><button id="copy"></button></div>
+  <p id="shareHint" role="status"></p>
+  <a id="link"></a>
+  <button id="close"></button>
+</dialog>
+<div id="loading" role="status"><strong>火线一剪</strong><i><span></span></i><small>正在准备游戏…</small></div>
 <script type="module" src="./src/main.ts"></script>
 </body>
 </html>

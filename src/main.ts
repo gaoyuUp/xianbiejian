@@ -1,7 +1,9 @@
 import {Game,defaults} from './game.ts'
 import {Sound} from './audio.ts'
 import {setup} from './scene.ts'
-import {el,lang,language,share,tr,update} from './ui.ts'
+import {share} from './results.ts'
+import {load,required,library} from './models.ts'
+import {el,lang,language,tr,update} from './ui.ts'
 
 let game=new Game()
 const sound=new Sound()
@@ -28,7 +30,7 @@ function clock(time:number){
   return time-lost
 }
 function press(id:number|string,x:number,time:number){
-  if(owner!==null)return
+  if(owner!==null||!el('#loading').hidden)return
   const now=clock(time)
   if(!game.press(now,x)){
     notice='retry';until=now+550;return
@@ -100,33 +102,60 @@ function listen(){
     el('#again').blur()
     sound.play('press')
   }
-  el('#copy').onclick=async()=>{
-    try{await navigator.clipboard.writeText(location.href);el('#copy').textContent='✓'}
-    catch{window.prompt(tr('copy'),location.href)}
-  }
-  el('#share').onclick=()=>share(game)
+}
+const loading=el('#loading')
+function progress(fraction:number){
+  const percent=10+Math.round(85*fraction)
+  el('#loading span').style.width=percent+'%'
+  el('#loading small').textContent=percent+'%'
+}
+function failed(error:unknown,retry:()=>void){
+  console.error(error)
+  loading.hidden=false
+  el('#loading small').textContent=tr('loading')
+  loading.onclick=()=>{loading.onclick=null;retry()}
 }
 async function start(){
-  const render=await setup(canvas,sound)
+  progress(0)
+  const render=await setup(canvas,sound,progress)
   render(game,performance.now())
-  el('#loading').hidden=true
+  el('#loading span').style.width='100%'
+  loading.hidden=true
   el('main').hidden=false
   listen()
+  el('#share').onclick=()=>share(game,render.portrait())
+  let stage=0,summary=false,preparedFinal=false
   function frame(){
     const now=clock(performance.now())
     const result=game.result,over=game.over
     game.tick(now)
     if(!result&&game.result)save()
     if(!over&&game.over){save();sound.burn(false);sound.play('over')}
+    if(stage!==game.level.n||summary!==game.over){
+      const missing=required(game.level,game.over).filter(name=>!library.has(name))
+      if(missing.length){
+        loading.hidden=false
+        progress(0)
+        sound.burn(false)
+        load(missing,progress).then(()=>{
+          if(game.entry)game.entry.at=clock(performance.now())
+          loading.hidden=true
+          requestAnimationFrame(frame)
+        }).catch(error=>failed(error,frame))
+        return
+      }
+      stage=game.level.n
+      summary=game.over
+      if(!summary)load(required(game.book(stage+1))).catch(()=>{})
+    }
+    if(game.lives===1&&!library.has('bomb-purple')&&!preparedFinal){
+      preparedFinal=true
+      load(['bomb-purple']).catch(()=>{})
+    }
     const aim=render(game,now)
     update(game,now,input,sound.muted,now<until?tr(notice):'',aim)
     requestAnimationFrame(frame)
   }
   frame()
 }
-start().catch(e=>{
-  console.error(e)
-  el('#loading').textContent=tr('loading')
-  el('#loading').style.pointerEvents='auto'
-  el('#loading').onclick=()=>location.reload()
-})
+start().catch(error=>failed(error,()=>location.reload()))

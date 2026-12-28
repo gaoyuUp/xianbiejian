@@ -14,6 +14,9 @@ export class Game {
   assist=0
   errors=0
   peak=0
+  correct=0
+  earlyCount=0
+  previousBest=0
   fastest=0
   seen=new Set<number>()
   records={...defaults}
@@ -36,13 +39,19 @@ export class Game {
   centerAt=Infinity
   preview=0
 
+  resumeAt:number|null=null
   retryAt:number|null=null
   blastDelay=Infinity
   lateMs=0
   get failed(){return !!this.result&&this.result!=='cut'}
 
   press(now:number,x:number){
-    // A player can skip the extended celebration at the usual retry time.
+    if(this.waitingForHold){
+      if(this.resumeAt!==null||now-this.ended<this.nextPressDelay)return false
+      this.resumeAt=now
+      this.origin=x
+      return true
+    }
     if(this.chaseCut&&now-this.ended>=this.nextPressDelay)this.advance(now)
     if(this.failed&&this.lives&&now-this.ended>=650&&this.retryAt===null){
       this.retryAt=now
@@ -60,7 +69,11 @@ export class Game {
   }
   get nextPressDelay(){return this.cleared?1350:880}
   get cutDuration(){return this.chaseCut?2100:this.nextPressDelay}
-  get chaseSettleAt(){return this.cutDuration-455}
+  get waitingForHold(){return !!this.chaseCut&&!this.cleared}
+  get chaseSettleAt(){
+    if(this.waitingForHold)return this.resumeAt===null?Infinity:this.resumeAt-this.ended+300
+    return this.cutDuration-455
+  }
   // The input clock stays frozen. Only the animation finishes an in-flight swap.
   motionTime(now:number){
     const t=this.time(now)
@@ -143,14 +156,25 @@ export class Game {
     this.cancel()
   }
   tick(now:number){
+    if(this.waitingForHold){
+      const settled=this.ended+this.chaseSettleAt+310
+      if(now>=settled){
+        this.advance(settled)
+        this.press(settled,this.origin)
+        this.arm(now)
+      }
+      return
+    }
     if(this.failed){
       if(this.retryAt!==null&&now-this.retryAt>=300){
         const start=this.retryAt
         this.retry()
+        this.entry={at:now-180,keep:0,regrow:-1,changed:false}
         this.press(start,this.origin)
         this.arm(now)
       }else if(!this.lives&&!this.over&&now-this.ended>=this.blastDelay+1200){
         this.over=true
+        this.previousBest=this.records.best
         this.records.best=Math.max(this.records.best,this.score)
       }
       return
@@ -165,6 +189,7 @@ export class Game {
     if(r&&this.time(now)>=r.ignite+r.burn)this.finish('held',now)
   }
   cancel(){
+    this.resumeAt=null
     this.retryAt=null
     if(this.result)return
     this.round=null
@@ -174,6 +199,10 @@ export class Game {
     this.chaseCut=null
   }
   release(now:number){
+    if(this.resumeAt!==null){
+      this.tick(now)
+      if(this.waitingForHold){this.resumeAt=null;return 'short'}
+    }
     if(this.retryAt!==null){
       if(now-this.retryAt<300){this.retryAt=null;return 'short'}
       this.tick(now)
@@ -211,6 +240,7 @@ export class Game {
     this.ended=now
     const rec=this.records
     if(result==='cut'){
+      this.correct++
       this.combo++
       this.peak=Math.max(this.peak,this.combo)
       this.cleared=++this.wins>=this.level.need
@@ -231,7 +261,10 @@ export class Game {
       this.blastDelay=result==='early'?920+this.round!.burn:Math.max(0,remaining)
       if(result==='late')this.lateMs=Math.max(1,Math.round(-remaining))
       this.combo=0
-      if(rec.taught)this.lives--
+      if(rec.taught){
+        this.lives--
+        if(result==='early')this.earlyCount++
+      }
       this.errors++
       if(result!=='early'||this.errors>1)this.assist=Math.min(3,this.assist+1)
     }

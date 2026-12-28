@@ -1,0 +1,433 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {Game} from '../src/game.ts'
+import {levelBook,position,plan} from '../src/levels.ts'
+
+function start(n=1){
+  const g=new Game()
+  g.level=g.book(n)
+  g.press(0,130)
+  g.tick(300)
+  return g
+}
+function cut(g,delay=230){
+  const r=g.round,t=r.ignite+delay
+  g.selected=Math.round(position(r.moves,r.target,t).slot)
+  return g.release(g.down+300+t)
+}
+test('短按、取消、重复抬手和首次保护',()=>{
+  const g=new Game()
+  g.press(0,0)
+  assert.equal(g.release(299),'short')
+  assert.equal(g.round,null)
+  g.press(301,0);g.tick(601);g.cancel()
+  g.release(720)
+  assert.equal(g.result,null)
+  g.press(800,0)
+  assert.equal(g.release(1100),'early')
+  assert.equal(g.release(1120),undefined)
+  assert.equal(g.lives,3)
+  g.tick(1749);assert.equal(g.press(1749,0),false)
+  g.tick(1750);assert.equal(g.press(1750,0),true)
+})
+test('点火边界、假火和超时只结算一次',()=>{
+  for(const [offset,expected] of [[-1,'early'],[0,'cut'],[899,'cut'],[900,'late']]){
+    const g=start(2)
+    assert.equal(cut(g,offset),expected)
+  }
+  const g=start(2)
+  const fake=g.round.actions.find(a=>a.type==='tease')
+  assert.ok(fake)
+  assert.equal(g.release(300+fake.at),'early')
+  const h=start()
+  h.records.taught=true
+  const now=300+h.round.ignite+h.round.burn
+  h.tick(now);h.tick(now+1);h.release(now+2)
+  assert.equal(h.result,'held')
+  assert.equal(h.lives,2)
+})
+test('通关奖励、连剪和教学记录',()=>{
+  const g=start()
+  cut(g)
+  assert.equal(g.score,150);assert.equal(g.lives,3)
+  g.tick(g.ended+1350)
+  assert.equal(g.level.n,2)
+  g.press(9000,0);g.release(9450)
+  assert.equal(g.lives,2);assert.equal(g.combo,0)
+  assert.equal(g.score,150);assert.equal(g.assist,0)
+  g.tick(10100);g.press(11000,0);g.release(11400)
+  assert.equal(g.assist,1)
+  g.tick(12050);g.press(13000,0);g.tick(13300)
+  assert.equal(g.round.burn,1040)
+  cut(g)
+  assert.equal(g.assist,0)
+})
+test('双目标必须选线，反向切换，错剪绑定错误目标',()=>{
+  const g=start(3)
+  assert.equal(g.release(300+g.round.ignite),'none')
+  const h=start(3)
+  h.slide(117,390,400);assert.equal(h.selected,-1)
+  h.slide(116,390,420);assert.equal(h.selected,0)
+  h.slide(138,390,440);assert.equal(h.selected,1)
+  h.selected=1-h.round.target
+  assert.equal(h.release(400+h.round.ignite),'wrong')
+  assert.equal(h.cutId,h.selected)
+})
+test('三目标停顿回中，交换时以松手时间判定',()=>{
+  const g=start(6)
+  g.slide(90,390,400);g.slide(105,390,450)
+  g.tick(599);assert.equal(g.selected,0)
+  g.tick(600);assert.equal(g.selected,1)
+  g.slide(135,390,630);assert.equal(g.selected,2)
+  for(const [delay,slot] of [[199,0],[201,1]]){
+    const h=start(6)
+    h.round.target=0
+    h.round.moves=[{at:h.round.ignite+100,duration:200,left:0}]
+    h.selected=slot
+    assert.equal(h.release(300+h.round.ignite+delay),'cut')
+  }
+})
+test('Boss 进度保留并进入无限关，连剪单次基础分封顶 200',()=>{
+  const g=start(10)
+  g.combo=12
+  cut(g)
+  assert.equal(g.score,200)
+  g.tick(g.ended+g.cutDuration)
+  g.press(9000,0);g.release(9400)
+  assert.equal(g.wins,1);assert.equal(g.lives,2)
+  for(let i=0;i<2;i++){
+    const time=g.ended+g.cutDuration+150
+    g.tick(time);g.press(time,0);g.tick(time+300);cut(g)
+  }
+  assert.equal(g.score,910)
+  g.tick(g.ended+g.cutDuration);assert.equal(g.level.n,11)
+})
+test('前十关配置、无限关洗牌缓存及难度下限',()=>{
+  const level=levelBook()
+  assert.deepEqual(Array.from({length:10},(_,i)=>level(i+1).ms),[1200,900,1400,1200,1800,1420,1250,1110,1380,1300])
+  for(let n=11;n<=151;n+=5){
+    const group=Array.from({length:5},(_,i)=>level(n+i))
+    assert.equal(new Set(group.map(l=>l.kind)).size,5)
+    assert.equal(group[4].kind,'boss')
+    for(const l of group){
+      assert.equal(l.need,2)
+      assert.equal(l.kind,level(l.n).kind)
+      if(n>100)assert.equal(l.ms,({rush:410,trio:820,twins:420,crowd:850,boss:880})[l.kind])
+    }
+  }
+})
+test('多轮随机计划只有一个真点火，目标和换位一致',()=>{
+  const level=levelBook()
+  for(let n=1;n<=30;n++)for(let seed=0;seed<100;seed++){
+    const l=level(n),r=plan(l,0,true,seed*76543)
+    const events=r.actions.filter(a=>a.type==='ignite')
+    assert.equal(events.length,1)
+    assert.equal(events[0].slot,position(r.moves,r.target,r.ignite).slot)
+    if(n===4)assert.equal(r.guests.length,1)
+    for(const t of [r.ignite,r.ignite+r.burn]){
+      assert.equal(new Set(Array.from({length:l.count},(_,i)=>position(r.moves,i,t).slot)).size,l.count)
+    }
+  }
+})
+test('抢剪后继续燃烧，短点不打断爆炸，长按才重置',()=>{
+  const g=start()
+  const r=g.round
+  g.release(670)
+  const explosion=g.ended+g.blastDelay
+  assert.ok(g.blastDelay>r.burn)
+  g.tick(1400)
+  assert.equal(g.result,'early')
+  assert.equal(g.press(1400,50),true)
+  g.release(1550)
+  assert.equal(g.round,r)
+  g.tick(explosion+1300)
+  assert.equal(g.result,'early')
+  assert.equal(g.press(explosion+1500,99),true)
+  g.tick(explosion+1800)
+  assert.notEqual(g.round,r)
+  assert.equal(g.result,null)
+  assert.equal(g.origin,99)
+})
+test('错剪不截断真引线，最后一心爆炸结束再结算',()=>{
+  const g=start(3)
+  g.lives=1;g.records.taught=true
+  g.selected=1-g.round.target
+  g.release(300+g.round.ignite+150)
+  assert.equal(g.blastDelay,g.round.burn-150)
+  g.tick(g.ended+700)
+  assert.equal(g.over,false)
+  assert.equal(g.press(g.ended+750,30),false)
+  g.tick(g.ended+g.blastDelay+1300)
+  assert.equal(g.over,true)
+})
+test('超时后松手显示真实慢了多少毫秒，扣心一次',()=>{
+  const g=start(2)
+  g.records.taught=true
+  const deadline=300+g.round.ignite+g.round.burn
+  g.tick(deadline+20)
+  g.release(deadline+124)
+  assert.equal(g.lateMs,124)
+  assert.equal(g.lives,2)
+})
+
+test('剪刀反向滑动连续，30、60、120 帧下抵达同一位置',async()=>{
+  const {ScissorMotion}=await import('../src/actors.ts')
+  const positions=[30,60,120].map(fps=>{
+    const aim=new ScissorMotion()
+    for(let i=0;i<fps/10;i++)aim.update(-1,1/fps)
+    const before=aim.x
+    assert.ok(before<-.78&&before>-.82)
+    assert.equal(aim.update(1,0),before)
+    for(let i=0;i<fps/5;i++)aim.update(1,1/fps)
+    assert.ok(aim.x>.95&&aim.x<1)
+    return aim.x
+  })
+  assert.ok(Math.max(...positions)-Math.min(...positions)<1e-6)
+})
+
+test('待机只有假动作，盖子先闭合再弹开，假火和受惊反应相互独立',async()=>{
+  const {idleCue,gesture}=await import('../src/lighter.ts')
+  const level=levelBook()
+  for(let n=1;n<=15;n++){
+    const l=level(n)
+    for(let i=0;i<12;i++){
+      const a=idleCue(l,1000,i,()=>.67)
+      assert.notEqual(a.type,'ignite')
+      assert.ok(a.slot>=0&&a.slot<l.count&&a.id<l.lights)
+      assert.equal(gesture(a,a.at-360).shut,1)
+      const m=gesture(a,a.at-40)
+      assert.equal(m.shut,0)
+      assert.ok(m.shock>0)
+      assert.equal(m.flame>0,a.type==='tease')
+      const rest=gesture(a,a.at+445)
+      assert.equal(rest.flame,0)
+      assert.equal(rest.reach,0)
+    }
+  }
+})
+test('最高分在整局结束时更新，最长连剪在失误后保留',()=>{
+  const g=start()
+  cut(g)
+  assert.equal(g.records.best,0)
+  assert.equal(g.records.streak,1)
+  g.tick(g.ended+1350)
+  g.lives=1
+  g.press(9000,0)
+  g.release(9400)
+  assert.equal(g.combo,0)
+  assert.equal(g.records.streak,1)
+  g.tick(g.ended+g.blastDelay+1200)
+  assert.equal(g.over,true)
+  assert.equal(g.records.best,150)
+})
+
+test('三目标小幅拖动先跟手，回中时保持判定保护并连续移动',()=>{
+  const g=start(5)
+  g.slide(122,390,320)
+  assert.ok(g.aimAt(320)<0&&g.aimAt(320)>-.5)
+  assert.equal(g.selected,1)
+  g.slide(100,390,350)
+  assert.equal(g.aimAt(350),-1)
+  g.slide(115,390,400)
+  assert.ok(g.aimAt(400)>-1)
+  assert.ok(g.aimAt(490)>g.aimAt(400))
+  g.tick(549)
+  assert.equal(g.selected,0)
+  g.tick(550)
+  assert.equal(g.selected,1)
+  assert.equal(g.aimAt(550),0)
+  g.slide(137,390,570)
+  assert.equal(g.aimAt(570),1)
+  g.cancel()
+  assert.equal(g.aimAt(590),0)
+})
+
+test('三目标快速反向跨过中间时，回中定时不会干扰新选线',()=>{
+  const g=start(5)
+  g.slide(96,390,400)
+  g.slide(110,390,415)
+  g.slide(135,390,440)
+  g.tick(600)
+  assert.equal(g.selected,2)
+  assert.equal(g.aimAt(600),1)
+})
+
+test('待机剪刀覆盖左右和中间，示范结束不替玩家选线',async()=>{
+  const {demoAim}=await import('../src/actors.ts')
+  for(const n of [3,5,7,9,10]){
+    const g=new Game()
+    g.level=g.book(n)
+    g.cancel()
+    const poses=Array.from({length:4},(_,i)=>demoAim(g.level.count,1.42*i+.7))
+    assert.deepEqual(poses,g.level.count===2?[1,-1,1,-1]:[1,0,-1,0])
+    g.press(10000,110)
+    g.tick(10300)
+    assert.equal(g.selected,g.level.count===2?-1:1)
+    assert.equal(g.score,0)
+    assert.equal(g.lives,3)
+  }
+})
+
+test('液面急停时反向摆动，静止时回稳，各打火机独立',async()=>{
+  const {FuelMotion}=await import('../src/lighter.ts')
+  for(const fps of [30,60,120]){
+    const liquid=new FuelMotion(),still=new FuelMotion()
+    liquid.update(0,0)
+    const waves=[]
+    for(let i=1;i<=fps*2;i++){
+      waves.push(liquid.update(Math.min(1,i*4/fps),1/fps))
+      assert.equal(still.update(1,1/fps),0)
+    }
+    assert.ok(Math.max(...waves)>.1&&Math.min(...waves)<-.1)
+    assert.ok(Math.abs(waves.at(-1))<.001)
+  }
+})
+
+test('双目标先在正中停稳，再试探两端，换向时过中不跳帧',async()=>{
+  const {demoAim}=await import('../src/actors.ts')
+  assert.equal(demoAim(2,.25),0)
+  let last=0
+  for(let i=0;i<=600;i++){
+    const x=demoAim(2,i/60)
+    assert.ok(Math.abs(x-last)<.16)
+    assert.ok(Math.abs(x)<=1)
+    last=x
+  }
+  assert.ok(demoAim(2,1.12)<demoAim(2,.84))
+  assert.equal(demoAim(2,2.99),0)
+})
+test('三人构图给两侧和相邻角色留有空隙，双人保持靠近',async()=>{
+  const {formation}=await import('../src/actors.ts')
+  for(const width of [3.98,4.5,5.14,8,17,24]){
+    const duo=formation(2,width),trio=formation(3,width)
+    const diameter=trio.scale*1.504
+    assert.ok(trio.step>diameter*1.09)
+    assert.ok(trio.step+diameter/2<width*.445)
+    assert.ok(duo.step>duo.scale*2.05&&duo.step<duo.scale*2.16)
+    assert.ok(diameter<duo.scale*1.6)
+  }
+})
+
+test('同阵容续关保留换位后的角色和断线位置，新增角色才从上方落下',()=>{
+  const single=start()
+  cut(single)
+  single.tick(single.ended+1350)
+  assert.equal(single.entry.keep,1)
+  assert.equal(single.entry.regrow,0)
+  const pair=start(2)
+  cut(pair)
+  pair.tick(pair.ended+1350)
+  assert.equal(pair.entry.keep,1)
+  const newCast=start(4)
+  cut(newCast)
+  newCast.tick(newCast.ended+1350)
+  assert.equal(newCast.entry.keep,0)
+  const g=start(5)
+  g.round.moves=[{at:300,left:0,duration:250}]
+  g.round.target=1
+  g.wins=1
+  cut(g)
+  g.tick(g.ended+1350)
+  assert.equal(g.level.n,6)
+  assert.deepEqual(g.cast,[1,0,2])
+  assert.equal(g.entry.regrow,0)
+  assert.equal(g.entry.keep,3)
+})
+test('同一关继续剪和无限关切换时，出场动画与目标个数匹配',()=>{
+  for(let n=1;n<31;n++){
+    const g=start(n)
+    const count=g.level.count
+    cut(g)
+    const before=g.cleared
+    g.tick(g.ended+g.cutDuration)
+    assert.equal(g.entry.keep,count===g.level.count||count===1?count:0)
+    assert.equal(g.level.n,n+Number(before))
+    assert.equal(new Set(g.cast).size,3)
+    assert.ok(g.entry.keep===0||g.entry.regrow<g.entry.keep)
+  }
+})
+
+test('剪掉的绳头落地后继续烧到断口，熄灭后保持焦黑并消散',async()=>{
+  const {LooseFuse}=await import('../src/looseFuse.ts')
+  const {Vector3}=await import('three')
+  for(const x of [-1.54,0,1.54]){
+    for(const fps of [30,60,120]){
+      const piece=new LooseFuse()
+      piece.release(0,.24,.87,true,u=>new Vector3(x,1.6+4.6*u,0))
+      let onGround=false,lastFront=1
+      for(let frame=0;frame<=fps*1.7;frame++){
+        const t=frame*1000/fps
+        const {front,alight}=piece.update(t,4.56)
+        assert.ok(front<=lastFront)
+        if(piece.landed&&alight&&piece.ember.y<.19)onGround=true
+        assert.ok(piece.points.every(p=>p.y>=.11&&Math.abs(p.x)<1.86))
+        lastFront=front
+      }
+      assert.ok(onGround)
+      assert.equal(piece.update(1700,4.56).fade,1)
+      assert.equal(piece.update(1700,4.56).alight,false)
+      assert.ok(lastFront<piece.split)
+    }
+  }
+})
+test('错剪的断线不凭空着火，落地回弹在静止后归零',async()=>{
+  const {LooseFuse}=await import('../src/looseFuse.ts')
+  const {Vector3}=await import('three')
+  const {arrival}=await import('../src/actors.ts')
+  const piece=new LooseFuse()
+  piece.release(0,.34,1,false,u=>new Vector3(0,1.6+4.6*u,0))
+  assert.equal(piece.update(840,5).alight,false)
+  assert.equal(arrival(-470).drop,1)
+  assert.equal(arrival(0).drop,0)
+  assert.ok(arrival(0).squash>.2)
+  assert.ok(arrival(120).bounce>.45)
+  assert.ok(Math.abs(arrival(900).squash)<.001)
+})
+
+test('追剪成功保留交错姿态和反应时间，演出后按换位结果续关',()=>{
+  for(const target of [0,1]){
+    const g=start(6)
+    g.round.target=target
+    g.round.burn=2090
+    const at=g.round.ignite+520
+    g.round.moves=[{at,left:0,duration:300}]
+    assert.equal(cut(g,664),'cut')
+    assert.ok(g.chaseCut)
+    const during=g.ended+950
+    g.tick(during)
+    assert.equal(g.time(during)-g.round.ignite,664)
+    assert.equal(g.round.ignite+g.round.burn-g.time(during),1426)
+    const pose=position(g.round.moves,target,g.motionTime(during))
+    assert.ok(Math.abs(pose.slot-.5)<.12)
+    assert.ok(Math.abs(pose.depth)>.9)
+    assert.equal(g.wins,1)
+    g.tick(g.ended+g.cutDuration)
+    assert.deepEqual(g.cast,[1,0,2])
+    assert.equal(g.entry.regrow,1-target)
+    assert.equal(g.chaseCut,null)
+  }
+})
+test('非目标移动、已结束的换位与错剪不触发追剪庆祝',()=>{
+  for(const [target,delay,slot,result] of [[2,400,2,'cut'],[0,601,1,'cut'],[0,400,1,'wrong']]){
+    const g=start(6)
+    g.round.target=target
+    g.round.moves=[{at:g.round.ignite+300,left:0,duration:300}]
+    g.select(slot)
+    assert.equal(g.release(300+g.round.ignite+delay),result)
+    assert.equal(g.chaseCut,null)
+  }
+})
+
+test('移动剪中后可按原有间隔直接开始下一轮，不重复计分',()=>{
+  const g=start(6)
+  g.round.target=1
+  g.round.moves=[{at:g.round.ignite+320,left:0,duration:290}]
+  cut(g,470)
+  assert.ok(g.chaseCut)
+  assert.equal(g.press(g.ended+879,100),false)
+  assert.equal(g.press(g.ended+880,100),true)
+  assert.equal(g.score,100)
+  assert.equal(g.wins,1)
+  assert.equal(g.chaseCut,null)
+  assert.deepEqual(g.cast,[1,0,2])
+})

@@ -1,0 +1,240 @@
+import {levelBook, plan, position, smooth, type Move, type Round} from './levels.ts'
+
+export type Result = 'cut'|'early'|'wrong'|'none'|'late'|'held'
+export type Records = {best:number,streak:number,level:number,fastest:number,taught:boolean}
+export const defaults:Records={best:0,streak:0,level:1,fastest:0,taught:false}
+
+export class Game {
+  book=levelBook()
+  level=this.book(1)
+  score=0
+  lives=3
+  combo=0
+  wins=0
+  assist=0
+  errors=0
+  peak=0
+  fastest=0
+  seen=new Set<number>()
+  records={...defaults}
+  down:number|null=null
+  round:Round|null=null
+  result:Result|null=null
+  ended=0
+  selected=0
+  cutId=-1
+  chaseCut:Move|null=null
+  // At the start of each round, logical target IDs are the starting slots.
+  // Preserve their appearance when the previous round ended with a swap.
+  cast=[0,1,2]
+  entry:{at:number,keep:number,regrow:number,changed:boolean}|null=null
+  points=0
+  cleared=false
+  over=false
+  origin=0
+  extreme=0
+  centerAt=Infinity
+  preview=0
+
+  retryAt:number|null=null
+  blastDelay=Infinity
+  lateMs=0
+  get failed(){return !!this.result&&this.result!=='cut'}
+
+  press(now:number,x:number){
+    // A player can skip the extended celebration at the usual retry time.
+    if(this.chaseCut&&now-this.ended>=this.nextPressDelay)this.advance(now)
+    if(this.failed&&this.lives&&now-this.ended>=650&&this.retryAt===null){
+      this.retryAt=now
+      this.origin=x
+      return true
+    }
+    if(this.down!==null||this.result||this.over)return false
+    this.down=now
+    this.origin=this.extreme=x
+    this.select(this.level.count===2?-1:Math.floor(this.level.count/2))
+    return true
+  }
+  time(now:number){
+    return (this.result?this.ended:now)-(this.down??now)-300
+  }
+  get nextPressDelay(){return this.cleared?1350:880}
+  get cutDuration(){return this.chaseCut?2100:this.nextPressDelay}
+  get chaseSettleAt(){return this.cutDuration-455}
+  // The input clock stays frozen. Only the animation finishes an in-flight swap.
+  motionTime(now:number){
+    const t=this.time(now)
+    if(!this.result||!this.round)return t
+    const elapsed=Math.max(0,now-this.ended)
+    const move=this.chaseCut
+    if(move){
+      const hold=Math.max(t,move.at+.5*move.duration)
+      const stop=t+(hold-t)*smooth(elapsed/155)
+      return stop+(move.at+move.duration-stop)*smooth((elapsed-this.chaseSettleAt)/310)
+    }
+    return this.round.moves.reduce((time,m)=>m.at<=t?Math.max(time,Math.min(t+elapsed,m.at+m.duration)):time,t)
+  }
+  arm(now:number){
+    if(this.down===null||this.result||this.round||this.time(now)<0)return
+    this.round=plan(this.level,this.assist,!this.seen.has(this.level.n),Math.floor(Math.random()*2**32))
+    this.seen.add(this.level.n)
+  }
+  select(slot:number){
+    this.selected=slot
+    this.preview=0
+    this.centerAt=Infinity
+  }
+  // Only the visual aim follows the drag before the selection threshold.
+  aimAt(now:number){
+    const side=this.selected-1
+    if(this.result)return side
+    return (side+this.preview)*smooth((this.centerAt-now)/150)
+  }
+  slide(x:number,width:number,now:number){
+    const count=this.level.count
+    if(this.down===null||this.result||count===1)return
+    const dx=x-this.origin
+    if(this.selected<0||(count===3&&this.selected===1)){
+      const edge=dx<0?this.origin:width-this.origin
+      const threshold=Math.max(3,Math.min(14,edge*.5))
+      if(count===3)this.preview=.32*dx/threshold
+      if(Math.abs(dx)>=threshold){
+        this.select(dx<0?0:count-1)
+        this.extreme=x
+      }
+      return
+    }
+    const left=this.selected===0
+    this.extreme=left?Math.min(x,this.extreme):Math.max(x,this.extreme)
+    const back=Math.abs(x-this.extreme)
+    const space=left?width-this.extreme:this.extreme
+    const threshold=Math.max(5,Math.min(count===2?22:32,space*.75))
+    if(back>=threshold){
+      this.select(left?count-1:0)
+      this.extreme=x
+    }else if(count===3){
+      this.preview=(left?1:-1)*.65*back/threshold
+      if(back>=Math.min(12,space*.34)){
+        if(this.centerAt===Infinity)this.centerAt=now+150
+        this.origin=x
+      }else this.centerAt=Infinity
+    }
+  }
+  retry(){
+    this.result=null
+    this.blastDelay=Infinity
+    this.lateMs=0
+    this.cancel()
+  }
+  get replaceCast(){
+    return this.cleared&&this.level.count>1&&this.level.count!==this.book(this.level.n+1).count
+  }
+  private advance(now:number){
+    const keep=this.replaceCast?0:this.level.count
+    const started=this.round!.moves.filter(m=>m.at<=this.time(now))
+    const finalSlot=(id:number)=>position(started,id,Infinity).slot
+    const nextCast=[0,1,2]
+    for(let id=0;id<keep;id++)nextCast[finalSlot(id)]=this.cast[id]
+    this.cast=nextCast
+    this.entry={at:now,keep,changed:this.cleared,regrow:keep?finalSlot(this.cutId):-1}
+    if(this.cleared){this.level=this.book(this.level.n+1);this.wins=0}
+    this.result=null
+    this.cleared=false
+    this.cancel()
+  }
+  tick(now:number){
+    if(this.failed){
+      if(this.retryAt!==null&&now-this.retryAt>=300){
+        const start=this.retryAt
+        this.retry()
+        this.press(start,this.origin)
+        this.arm(now)
+      }else if(!this.lives&&!this.over&&now-this.ended>=this.blastDelay+1200){
+        this.over=true
+        this.records.best=Math.max(this.records.best,this.score)
+      }
+      return
+    }
+    if(this.result){
+      if(now-this.ended>=this.cutDuration)this.advance(now)
+      return
+    }
+    this.arm(now)
+    if(now>=this.centerAt)this.select(1)
+    const r=this.round
+    if(r&&this.time(now)>=r.ignite+r.burn)this.finish('held',now)
+  }
+  cancel(){
+    this.retryAt=null
+    if(this.result)return
+    this.round=null
+    this.down=null
+    this.select(this.level.count===2?-1:Math.floor(this.level.count/2))
+    this.cutId=-1
+    this.chaseCut=null
+  }
+  release(now:number){
+    if(this.retryAt!==null){
+      if(now-this.retryAt<300){this.retryAt=null;return 'short'}
+      this.tick(now)
+    }
+    if(this.result==='held'&&now-this.ended<=500){
+      this.lateMs=Math.max(1,Math.round(now-this.down!-300-this.round!.ignite-this.round!.burn))
+      return
+    }
+    if(this.down===null||this.result)return
+    this.arm(now)
+    const r=this.round
+    if(!r){this.cancel();return 'short'}
+    if(now>=this.centerAt)this.select(1)
+    const t=this.time(now)
+    if(t<r.ignite)return this.finish('early',now)
+    if(t>=r.ignite+r.burn)return this.finish('late',now)
+    if(this.selected<0)return this.finish('none',now)
+    const slot=Math.round(position(r.moves,r.target,t).slot)
+    this.cutId=r.target
+    if(slot!==this.selected){
+      this.cutId=Array.from({length:this.level.count},(_,i)=>i)
+        .filter(i=>i!==r.target)
+        .sort((a,b)=>Math.abs(position(r.moves,a,t).slot-this.selected)-Math.abs(position(r.moves,b,t).slot-this.selected))[0]
+      return this.finish('wrong',now)
+    }
+    this.chaseCut=r.moves.find(m=>{
+      if(m.at<r.ignite||t<m.at||t>=m.at+m.duration)return false
+      const from=position(r.moves,r.target,m.at).slot
+      return from===m.left||from===m.left+1
+    })??null
+    return this.finish('cut',now)
+  }
+  finish(result:Result,now:number){
+    this.result=result
+    this.ended=now
+    const rec=this.records
+    if(result==='cut'){
+      this.combo++
+      this.peak=Math.max(this.peak,this.combo)
+      this.cleared=++this.wins>=this.level.need
+      this.points=100+Math.min(100,10*(this.combo-1))+(this.cleared?50*this.level.n:0)
+      this.score+=this.points
+      this.errors=0
+      this.assist=Math.max(0,this.assist-1)
+      rec.taught=true
+      rec.streak=Math.max(rec.streak,this.combo)
+      rec.level=Math.max(rec.level,this.level.n+Number(this.cleared))
+      const reaction=Math.round(this.time(now)-this.round!.ignite)
+      if(reaction>=140){
+        this.fastest=Math.min(this.fastest||Infinity,reaction)
+        rec.fastest=Math.min(rec.fastest||Infinity,reaction)
+      }
+    }else{
+      const remaining=this.round!.ignite+this.round!.burn-this.time(now)
+      this.blastDelay=result==='early'?920+this.round!.burn:Math.max(0,remaining)
+      if(result==='late')this.lateMs=Math.max(1,Math.round(-remaining))
+      this.combo=0
+      if(rec.taught)this.lives--
+      this.errors++
+      if(result!=='early'||this.errors>1)this.assist=Math.min(3,this.assist+1)
+    }
+    return result
+  }
+}

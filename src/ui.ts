@@ -21,7 +21,7 @@ const strings={
   showdown:['三只打火机，剪对三次','Three lighters, three rounds','ライター３個、３回成功しよう'],
   rushMode:['选好边，快手剪','Pick a side and cut fast','左右を選んですばやく切ろう'],
   endlessBoss:['三只打火机，过两轮','Three lighters, two rounds','ライター３個、２回成功しよう'],
-  title:['火线一剪','Fuse Flick','火花カット'],
+  title:['剪不剪','Fuse Flick','火花カット'],
   mouse:['按住左键，引线着火再松！','Hold until the fuse lights','左ボタン長押し、火がついたら離す'],
   touch:['长按屏幕，引线着火再松！','Hold until the fuse lights','画面を長押し、火がついたら離す'],
   short:['按住不放哦！','Hold a little longer!','もっと長く押して！'],

@@ -1,4 +1,4 @@
-# 火线一剪
+# 剪不剪
 
 全屏 WebGL 反应游戏，使用本目录的 `sucai/models` 和 `sucai/svg`。声音由 Web Audio 在首次操作后合成。
 

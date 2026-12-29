@@ -89,8 +89,7 @@ function poster(canvas:HTMLCanvasElement,g:Game,url:URL){
 }
 export function share(g:Game,canvas:HTMLCanvasElement){
   const modal=get('sharing') as HTMLDialogElement
-  const local=['localhost','127.0.0.1','[::1]'].includes(location.hostname)
-  const url=new URL(challengeUrl(local?'https://www.lingsouai.com/':location.href,g.score))
+  const url=new URL(challengeUrl(location.href,g.score))
   const message=text('《'+document.title+'》我拿了 '+g.score+' 分，到了第 '+g.level.n+' 关，最长 '+g.peak+' 连剪。来超过我：',
     document.title+' · '+g.score+' points, level '+g.level.n+', streak '+g.peak+'. Beat me! ',
     '『'+document.title+'』'+g.score+'点、'+stage(g.level.n)+'、最高'+combo(g.peak)+'。挑戦してね！')

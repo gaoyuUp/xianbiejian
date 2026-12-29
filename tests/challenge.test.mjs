@@ -8,7 +8,9 @@ test('挑战链接替换旧分数并去掉无关参数',()=>{
   assert.equal(url,'https://www.lingsouai.com/?beat=150')
   assert.equal(targetScore(new URL(url).search),150)
   assert.equal(targetScore('?beat=0'),0)
-  for(const v of ['','?beat=','?beat=-5','?beat=100.2','?beat=hello','?beat=99999999999999999'])assert.equal(targetScore(v),null)
+  assert.equal(targetScore('?beat=9999999'),9999999)
+  for(const v of ['','?beat=','?beat=-5','?beat=100.2','?beat=hello','?beat=99999999999999999','?beat=150000000000000','?beat=10000000','?beat=1&beat=2'])assert.equal(targetScore(v),null)
+  assert.equal(challengeUrl('https://www.lingsouai.com/',150000000000000),'https://www.lingsouai.com/?beat=9999999')
 })
 test('只有严格超过好友分数才算获胜',()=>{
   assert.equal(compareScore(149,150),'behind')

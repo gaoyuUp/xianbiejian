@@ -86,7 +86,7 @@ export function update(g:Game,now:number,input:'mouse'|'touch'|'key',muted:boole
   const {round:r,level:l,result}=g
   const elapsed=r?g.time(now)-r.ignite:-Infinity
   const fire=elapsed>=0&&!result
-  const settled=g.failed&&now-g.ended>=g.blastDelay+1200
+  const settled=g.failed&&now-g.ended>=g.settledAt
   const demo=!r&&l.count>1
   const highlight=demo?(aim<-.48?0:aim>.48?l.count-1:-1):g.selected
   const state=[highlight,settled,g.lateMs,g.resumeAt,g.retryAt,l.n,g.lives,g.score,g.selected,g.down,g.wins,result,g.over,fire,input,muted,hint,r?.seed].join()

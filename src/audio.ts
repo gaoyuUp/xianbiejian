@@ -93,7 +93,7 @@ export class Sound {
       }
       case 'flame':sound(0,900,.22,.7,0,.03,'lowpass',.8,380);break
       case 'ignite':sound(0,5200,.09,.75,0,.002,'highpass',.5,1800);sound(420,130,.07,.32,0,.001);break
-      case 'out':sound(0,6800,.49,.28);break
+      case 'out':sound(0,6800,.06,.15);break
       case 'snip':
         sound(0,6100,.045,.84);sound(0,3600,.03,.72,.035)
         sound(2850,1550,.19,.21,.036);sound(200,72,.1,.31);break
@@ -123,12 +123,12 @@ export class Sound {
       case 'win': case 'clear': case 'boss': {
         // Dry, crisp applause: short band-passed claps in overlapping streams.
         const between=(min:number,max:number)=>min+Math.random()*(max-min)
-        const rounds=key==='boss'?11:9
+        const rounds=key==='boss'?9:7
         for(let stream=0;stream<6;stream++){
-          let at=.22+stream*.045
-          const pitch=between(950,1750),gap=between(.125,.165)
+          let at=.17+stream*.038
+          const pitch=between(1190,1750),gap=between(.12,.15)
           for(let hit=0;hit<rounds;hit++){
-            sound(0,pitch*between(.92,1.08),.028,(.82-hit*.07)*between(.72,1),at,.0015,'bandpass',1.5)
+            sound(0,pitch*between(.92,1.08),.028,.59*(1-.8*hit/(rounds-1))*between(.68,1),at,.002,'bandpass',1.5)
             at+=gap*between(.9,1.12)
           }
         }

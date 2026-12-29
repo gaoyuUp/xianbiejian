@@ -28,6 +28,7 @@ export function rope(source:T.Mesh){
   const fallen={path:{value:loose.points},split:{value:0},front:{value:1.2},fade:{value:0}}
   function strand(detached:boolean){
     const material=(source.material as T.MeshStandardMaterial).clone()
+    material.color.multiplyScalar(1.25)
     const mesh=new T.Mesh(geometry,material)
     mesh.castShadow=true
     mesh.frustumCulled=false

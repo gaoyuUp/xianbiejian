@@ -11,16 +11,18 @@ export class LooseFuse {
   initialFront=1
   segment=0
   frames=0
-  lit=false
+  burnMs=0
+  get lit(){return this.burnMs>0}
   spent=false
   landed=false
   ember=new T.Vector3()
 
-  release(now:number,split:number,front:number,lit:boolean,at:(u:number)=>T.Vector3){
+  release(now:number,split:number,front:number,fullBurnMs:number,at:(u:number)=>T.Vector3){
     this.start=now
     this.split=split
-    this.initialFront=Math.max(front,split+.06)
-    this.lit=lit
+    this.initialFront=front
+    // Only the unburnt part between the cut and the ember is fuel.
+    this.burnMs=Math.round(fullBurnMs*clamp((front-split)/(1-split)))
     this.spent=false
     this.frames=0
     this.landed=false
@@ -36,7 +38,8 @@ export class LooseFuse {
   }
 
   update(now:number,width:number){
-    const t=Math.max(0,(now-this.start)/1000)
+    const age=Math.max(0,now-this.start)
+    const t=age/1000
     const limit=Math.min(width*.405,2.65)
     const p=this.points
     // Fixed steps and length constraints let the cut end hit first and the rest coil up.
@@ -63,11 +66,11 @@ export class LooseFuse {
         }
       }
     }
-    const remaining=1-clamp(t*.34+Math.max(0,t-.66)*.98)
+    const remaining=this.lit?1-clamp(age/this.burnMs):0
     const front=!this.lit?1.2:remaining>0?this.split+(this.initialFront-this.split)*remaining:this.split-.04
     const index=clamp((front-this.split)/(1-this.split))*links
     this.ember.copy(p[Math.floor(index)]).lerp(p[Math.ceil(index)],index%1)
-    const fade=smooth((t-1.27)/.35)
-    return {front,alight:this.lit&&remaining>0,fade}
+    const fade=smooth((age-Math.max(800,this.burnMs+80))/300)
+    return {front,alight:remaining>0,fade}
   }
 }

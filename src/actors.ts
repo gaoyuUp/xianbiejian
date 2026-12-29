@@ -16,7 +16,7 @@ export function face(root:T.Object3D){
   const body=root.children[0],colored=root.children.length>1
   const shell=body.children[0] as T.Mesh<T.BufferGeometry,T.MeshPhysicalMaterial>
   shell.material=shell.material.clone()
-  const paint=shell.material.color.clone(),coal=new T.Color(0x211c18)
+  const paint=shell.material.color.clone().multiplyScalar(.8),coal=new T.Color(0x211c18)
   const roughness=shell.material.roughness
   const [leftHand,rightHand,teeth,open,grin]=body.children.slice(6,11)
   if(colored)grin.position.set(0,-.155,1.038)
@@ -127,7 +127,7 @@ export function formation(count:number,width:number){
   }
   if(count===3){
     const scale=Math.min(.92,width/5.81)
-    return {scale,step:1.72*scale}
+    return {scale,step:1.67*scale}
   }
   return {scale:1,step:0}
 }

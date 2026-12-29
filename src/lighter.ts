@@ -12,19 +12,21 @@ export function gesture(a:Action,time:number){
   const age=time-a.at
   const real=a.type==='ignite',lean=a.type==='lean'
   const variation=Math.sin(a.at*.013+2*a.id)
-  const strike=age+105
-  const approach=smooth((age+455)/350)
+  const lead=age+(a.pause??0)
+  const strike=lead+105
+  const approach=a.pause?.58*smooth((lead+630)/480)+.42*smooth((age+110)/110):smooth((age+455)/350)
   const retreat=smooth((age-(lean?-60:65+35*variation))/310)
   const reach=approach*(1-retreat)
-  const windup=Math.sin(Math.PI*smooth((age+490)/205))
+  const windup=Math.sin(Math.PI*smooth((lead+(a.pause?735:490))/205))
   const snap=Math.sin(Math.PI*smooth((strike+20)/135))
   const bounce=Math.sin(retreat*Math.PI)
-  const close=1-smooth((age+340)/100)
-  const shut=smooth((age+510)/148)*close
-  const spring=Math.sin(Math.PI*smooth((age+265)/175))
+  const close=1-(a.pause?smooth((lead+565)/420):smooth((age+340)/100))
+  const shut=smooth((lead+(a.pause?745:510))/148)*close
+  const spring=Math.sin(Math.PI*smooth((lead+265)/175))*(a.pause?.32:1)
   const light=real||a.type==='tease'
   const off=real?155:110+variation*48
-  const flame=light?smooth(strike/54)*(1-smooth((age-off+75)/75)):0
+  const flare=a.pause?.26*smooth(strike/85)+.74*smooth((age+48)/48):smooth(strike/54)
+  const flame=light?flare*(1-smooth((age-off+75)/75)):0
   const strength=lean?.53:a.type==='dud'?.88:1
   return {
     reach,flame,off,shut,spring,snap,

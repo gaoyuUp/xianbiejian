@@ -45,16 +45,16 @@ export function levelBook(random=Math.random) {
 
 export const clamp=(v:number)=>Math.min(1,Math.max(0,v))
 export const smooth=(v:number)=>clamp(v)**2*(3-2*clamp(v))
-// The advertised window ends at the blades. Only a missed fuse burns the tail.
-export const tailMs=200
+// The advertised time is tip to blades. Continue at the same speed below them.
+export const fuseTailMs=(burn:number,split:number)=>burn*split/(1-split)
+export const capPauseMs=260
 export const cutRemaining=(elapsed:number,burn:number)=>burn-elapsed
 export function fuseHeight(elapsed:number,burn:number,split:number){
-  const left=cutRemaining(elapsed,burn)
-  return left>0?split+(1-split)*clamp(left/burn):split*clamp(1+left/tailMs)
+  return clamp(split+(1-split)*cutRemaining(elapsed,burn)/burn)
 }
 
 export type Move={at:number,duration:number,left:number}
-export type Action={at:number,id:number,slot:number,type:'lean'|'dud'|'tease'|'sweep'|'ignite'}
+export type Action={at:number,id:number,slot:number,type:'lean'|'dud'|'tease'|'sweep'|'ignite',pause?:number}
 export function plan(l:Level,assist:number,first:boolean,seed:number){
   let state=seed
   function random(){
@@ -62,7 +62,7 @@ export function plan(l:Level,assist:number,first:boolean,seed:number){
     return state/4294967296
   }
   const pick=(n:number)=>Math.floor(random()*n)
-  const burn=Math.round(l.ms*(1+.16*assist)/10)*10
+  const burn=Math.round(Math.max(410,l.ms*.8)*(1+.16*assist)/10)*10
   const spice=l.spice/(1+assist)
   const ignite=Math.round(l.n===1?2200+random()*1000:
     (l.swaps?2450:1450)+(l.n===3&&first?1000:0)+random()*1700+spice*700)
@@ -78,10 +78,13 @@ export function plan(l:Level,assist:number,first:boolean,seed:number){
   const slot=slots.indexOf(target)
   const real=l.lights===l.count?slot:l.lights===2&&slot!==1?slot/2:pick(l.lights)
   const actions:Action[]=[]
-  const beats=Math.max(1,Math.floor((ignite-380)/(750-spice*250)))
+  // Reserve room for a slow lid and a small pilot flame without moving ignition.
+  const pause=l.n>1&&ignite>=2200&&random()<.3?160+pick(221):0
+  const cueEnd=ignite-(pause?1220+pause:400)
+  const beats=Math.max(1,Math.floor((cueEnd+20)/(750-spice*250)))
   let prev=''
   for(let i=0;i<beats;i++){
-    const at=(i+1+(random()-.5)*.19)*(ignite-400)/(beats+.25)
+    const at=(i+1+(random()-.5)*.19)*cueEnd/(beats+.25)
     const chorus=l.lights>1&&((l.n===10&&first&&!i)||random()<.15+spice*.45)
     const id=pick(l.lights)
     const pool:Action['type'][]=l.n===1?['lean','dud','tease']:['lean','dud','tease','tease']
@@ -92,7 +95,7 @@ export function plan(l:Level,assist:number,first:boolean,seed:number){
     for(let j=0;j<l.lights;j++)if(chorus||j===id)
       actions.push({at,id:j,slot:l.lights===l.count?j:chorus?j*2:pick(l.count),type:chorus?(i===0?'dud':'tease'):type})
   }
-  actions.push({at:ignite,id:real,slot,type:'ignite'})
+  actions.push({at:ignite,id:real,slot,type:'ignite',pause})
   if(l.swaps){
     const at=ignite+Math.max(120,burn*(.15+random()*.11))
     if(!(first&&l.n===5)&&random()<l.chase)

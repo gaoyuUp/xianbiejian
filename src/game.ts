@@ -1,4 +1,4 @@
-import {cutRemaining,levelBook, plan, position, smooth, type Move, type Round} from './levels.ts'
+import {capPauseMs,cutRemaining,levelBook, plan, position, smooth, type Move, type Round} from './levels.ts'
 
 export type Result = 'cut'|'early'|'wrong'|'none'|'late'|'held'
 export type Records = {best:number,streak:number,level:number,fastest:number,taught:boolean}
@@ -30,6 +30,8 @@ export class Game {
   // At the start of each round, logical target IDs are the starting slots.
   // Preserve their appearance when the previous round ended with a swap.
   cast=[0,1,2]
+  private demo:Move[]=[]
+  private demoSide=0
   entry:{at:number,keep:number,regrow:number,changed:boolean}|null=null
   points=0
   cleared=false
@@ -42,8 +44,27 @@ export class Game {
   resumeAt:number|null=null
   retryAt:number|null=null
   blastDelay=Infinity
+  tailMs=0
+  get explodeAt(){return this.blastDelay+this.tailMs+capPauseMs}
+  get settledAt(){return this.explodeAt+940}
   lateMs=0
   get failed(){return !!this.result&&this.result!=='cut'}
+
+  // Finish an in-flight demonstration, then keep the colors in their new slots.
+  demoSwaps(now:number,enabled:boolean){
+    const idle=enabled&&this.level.count===3&&this.down===null
+    const move=this.demo[0]
+    if(move&&now>=move.at+move.duration){
+      const i=move.left
+      ;[this.cast[i],this.cast[i+1]]=[this.cast[i+1],this.cast[i]]
+      this.demoSide=1-i
+      this.demo.length=0
+    }else if(move&&!idle&&now<move.at-100)this.demo.length=0
+    if(idle&&!this.demo.length){
+      this.demo.push({at:now+(move?2460:1840),left:this.demoSide,duration:380})
+    }
+    return this.demo
+  }
 
   press(now:number,x:number){
     if(this.waitingForHold){
@@ -136,6 +157,7 @@ export class Game {
   retry(){
     this.result=null
     this.blastDelay=Infinity
+    this.tailMs=0
     this.lateMs=0
     this.cancel()
   }
@@ -172,7 +194,7 @@ export class Game {
         this.entry={at:now-180,keep:0,regrow:-1,changed:false}
         this.press(start,this.origin)
         this.arm(now)
-      }else if(!this.lives&&!this.over&&now-this.ended>=this.blastDelay+1200){
+      }else if(!this.lives&&!this.over&&now-this.ended>=this.settledAt){
         this.over=true
         this.previousBest=this.records.best
         this.records.best=Math.max(this.records.best,this.score)
@@ -186,7 +208,10 @@ export class Game {
     this.arm(now)
     if(now>=this.centerAt)this.select(1)
     const r=this.round
-    if(r&&cutRemaining(this.time(now)-r.ignite,r.burn)<=0)this.finish('held',now)
+    if(r){
+      const left=cutRemaining(this.time(now)-r.ignite,r.burn)
+      if(left<=0)this.finish('held',now+left)
+    }
   }
   cancel(){
     this.resumeAt=null

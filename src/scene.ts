@@ -5,7 +5,7 @@ import {stage} from './stage.ts'
 import {Effects,flame,explosion,fuelWindow} from './effects.ts'
 import {rope} from './rope.ts'
 import {FuelMotion,gesture,idleCue} from './lighter.ts'
-import {clamp,fuseHeight,tailMs,position,smooth,type Round,type Action} from './levels.ts'
+import {capPauseMs,clamp,fuseHeight,fuseTailMs,position,smooth,type Round,type Action} from './levels.ts'
 import type {Game} from './game.ts'
 import type {Sound} from './audio.ts'
 
@@ -103,7 +103,7 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
   const cutPositions=[0,0,0]
   const cutDepth=[0,0,0]
   let last=performance.now(),slow=0,zoom=1,framing=0,lastBeat=0,oldSelection=-1
-  let lastRound:Round|null=null,previous=-Infinity,previousEnd=-Infinity
+  let lastRound:Round|null=null,previous=-Infinity,previousEnd=-Infinity,contact=false
   let lastEntry:Game['entry']=null,previousAge=-Infinity
   let idleSince=0,demoLevel=0
   let idle:Action|null=null,turn=0,previousIdle=0
@@ -185,14 +185,16 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
     const sec=now/1000, sway=still?0:Math.sin(sec*2.1)
     const l=g.level,r=g.round,n=l.count
     const t=g.time(now),end=g.result?Math.max(0,now-g.ended):-Infinity
-    if(r!==lastRound){lastRound=r;previous=-Infinity;previousEnd=-Infinity}
+    if(r!==lastRound){lastRound=r;previous=-Infinity;previousEnd=-Infinity;contact=false}
     const won=g.result==='cut',early=g.result==='early'
-    // Show the last ember at the cap before the flash, without extending the input window.
-    const explodeAt=g.blastDelay+tailMs+90
+    const explodeAt=g.explodeAt
     const blastTime=end-explodeAt
-    const boom=blastTime>=0
+    const boom=contact&&blastTime>=0
     const elapsed=r?(g.failed?r.burn+end-g.blastDelay:t-r.ignite):-Infinity
     const burning=elapsed>=0&&!boom&&!won
+    const atCap=contact&&!boom
+    const swell=still?0:burning?smooth(elapsed/165)*.045+(atCap?.048*smooth(1+blastTime/capPauseMs):0):
+      boom?.093*(1-smooth(blastTime/210)):won?.045*smooth(elapsed/165)*(1-smooth(end/145)):0
     const flash=boom?1-clamp(blastTime/310):0
     const kick=boom?Math.sin(Math.PI*clamp(blastTime/670)):0
     const bright=burning?1-clamp(elapsed/170):0
@@ -237,7 +239,7 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
     const xAt=(slot:number)=>(slot-(n-1)/2)*step
     // Move the camera along its viewing axis from the press to ignition.
     const push=g.down===null?0:smooth((t+300)/((r?.ignite??2200)+300))
-    const goal=g.result ? .975 : 1+push*(n===1?.085:.07)
+    const goal=g.result&&(!burning||early)?.975:1+push*(n===1?.085:.07)
     zoom+=((still?1:goal)-zoom)*(1-Math.exp(-dt*(g.result?5:10)))
     const shake=(flash*.19+bright*.045)*motion
     const focusY=3.87+.2*Math.max(0,framing-.5)-.36*room-height*viewport.bottom*.5
@@ -248,26 +250,30 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
     key.intensity=burning?1.17:2.6-charred*1.82
     scene.environmentIntensity=burning?.34:.92-.71*charred
     dim.value=(burning?.52:1)+motion*(flash*.53+bright*.12)
-    // At rest, a full row of lighters sits below the lesson and above the wicks.
-    const headroom=n>1&&l.lights===n?.64*idleMix:0
-    const top=(n===3?6.14:n===2?6.28:6.65)+.045*sway-headroom
+    // Make room for the lighters beside the wicks without stretching them on press.
+    const fullRow=n>1&&l.lights===n
+    const top=n===1?7.26:fullRow?(n===2?6.72:6.58):n===2?7:7.06
     const bladeSize=n===1?.91:Math.min(n===3?.633:.72,width/(n===3?8.35:7.2))
     // Clear the cap even with both handles pointing straight down.
-    const cutY=n===1?3.02:n===2?2.77:1.61*scale+2.12*bladeSize+.30
-    const moveTime=g.motionTime(now)
-    const movingTarget=r?position(r.moves,r.target,moveTime):null
+    const cutY=n===1?3.02:n===2?2.77:1.61*scale+2.12*bladeSize+.14
+    const demo=g.demoSwaps(now,!still)
+    const moves=demo.length?demo:r?.moves??[]
+    const roundTime=g.motionTime(now)
+    const moveTime=demo.length?now:roundTime
+    const movingTarget=r?position(r.moves,r.target,roundTime):null
     const targetSlot=movingTarget?.slot??0
     const frontSign=elapsed>=0&&movingTarget&&movingTarget.depth<0?-1:1
     const at=(ms:number)=>previous<ms&&t>=ms
     const after=(ms:number)=>previousEnd<ms&&end>=ms
+    const moveAt=demo.length?(ms:number)=>previousIdle<ms&&now>=ms&&now-ms<100:at
+    for(const m of moves){
+      if(moveAt(m.at-100))sound.play('swap')
+      for(let step=0;step<3;step++)if(moveAt(m.at+step*m.duration/3))sound.play('step')
+      if(moveAt(m.at+m.duration))sound.play('land')
+    }
     if(r){
-      for(const m of r.moves){
-        if(at(m.at-100))sound.play('swap')
-        for(let step=0;step<3;step++)if(at(m.at+step*m.duration/3))sound.play('step')
-        if(at(m.at+m.duration))sound.play('land')
-      }
       if(at(r.ignite)||early&&after(g.blastDelay-r.burn))sound.play('ignite')
-      if(after(explodeAt))sound.play('boom')
+      if(boom&&after(explodeAt))sound.play('boom')
       if(after(explodeAt+390))sound.play('hiss')
       if(after(0)){
         if(!boom&&g.result!=='none')sound.play(early?'empty':'snip')
@@ -280,7 +286,7 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
       }
       if(g.lives===1&&!g.result&&now-lastBeat>820){lastBeat=now;sound.play('beat')}
     }
-    let sizzling=burning
+    let sizzling=(burning&&!atCap)||(won&&end<42)
     if(entry&&entry.regrow>=0&&passed(90))sound.play('grow')
     const singlePair=n===2&&l.lights===1
     const lampScale=n===1?1:Math.min(singlePair?.96:.76,width/(l.lights*2.95))
@@ -298,26 +304,27 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
       model.visible=i<l.lights
       if(!model.visible)return
       const phase=sec*2.3+i*1.63
-      const rest=l.lights===1?(n===1?1.55:n===3?step*.48:0):
-        n===3&&l.lights===2?(i-.5)*step:xAt(i)
       const mirror=l.lights===1?n===2:i===l.lights-1
+      const rest=l.lights===1?(n===1?1.55:n===3?step*.48:0):
+        fullRow?xAt(i)+(mirror?1:-1)*lampScale*1.12:(i-.5)*step
       let x=rest+motion*.056*Math.cos(phase*.81)
       let y=(n===1?7.55:7.65)+motion*.082*Math.sin(phase)
       let angle=motion*(.095*Math.sin(phase*.86)+.055*Math.sin(phase*1.6))
       if(n>1){
         if(singlePair){
-          y=top+.32+.055*motion*Math.cos(phase)
+          y=top+.32-.52*idleMix+.055*motion*Math.cos(phase)
           angle+=motion*(.29*Math.sin(phase*.68)-.12*Math.cos(phase*.39))
           x-=.77*Math.sin(angle)
         }else{
-          y-=l.lights===n?.1+headroom:.94
+          y-=fullRow?.1+.64*idleMix:.94
           if(l.lights===1)angle-=play*(.25+.13*Math.sin(phase*.66))
         }
       }
       let open=1.86+motion*.085*Math.sin(phase+.5),flick=0,spin=0,weight=0
       let strike=false,puff=false
       for(const a of cues){
-        if(i!==a.id||cueTime<a.at-515||cueTime>a.at+470)continue
+        const leadAt=a.at-(a.pause??0)
+        if(i!==a.id||cueTime<leadAt-(a.pause?750:515)||cueTime>a.at+470)continue
         const m=gesture(a,cueTime)
         const real=a.type==='ignite'
         const dir=xAt(a.slot)>0?-1:1
@@ -333,14 +340,14 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
         spin+=m.snap*fade
         weight=Math.max(weight,reach)
         flick=Math.max(flick,m.flame*fade)
-        if(cueAt(a.at-340))sound.play('lid')
-        if(cueAt(a.at-105)){
+        if(cueAt(leadAt-(a.pause?190:340)))sound.play('lid')
+        if(cueAt(leadAt-105)){
           if(!real){startle=now;force=m.shock;source=a.slot}
           strike=a.type!=='lean'
           if(strike)sound.play(real||a.type==='tease'?'strike':'dud')
         }
         if(real||a.type==='tease'){
-          if(cueAt(a.at-89))sound.play('flame')
+          if(cueAt(a.at-(a.pause?48:89)))sound.play('flame')
           if(cueAt(a.at+m.off))puff=true
         }
       }
@@ -352,9 +359,6 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
         // Keep the lower corner of the case in frame as it swings out.
         const span=1.66*Math.sin(Math.max(0,angle))+.47*Math.cos(angle)
         x=Math.min(x,width*.47/zoom-span)
-      }else{
-        const limit=width*.46/zoom
-        x=T.MathUtils.clamp(x,-limit+(mirror?1.56:.62)*lampScale,limit-(mirror?.62:1.56)*lampScale)
       }
       const withdraw=smooth(end/300)
       if(g.result){
@@ -364,6 +368,10 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
         spin*=1-withdraw
         y=T.MathUtils.lerp(y,7.65,withdraw)
         angle*=1-withdraw
+      }
+      if(n>1){
+        const limit=width*.46/zoom
+        x=T.MathUtils.clamp(x,-limit+(mirror?1.56:.62)*lampScale,limit-(mirror?.62:1.56)*lampScale)
       }
       if(early&&r&&i===r.actions.at(-1)!.id){
         const dir=targetSlot>mid?-1:1
@@ -445,7 +453,7 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
       fibers.visible=false
       mesh.visible=true
       const {model,body,animate,shadow}=bombs[(n===3?2:0)+color]
-      const {slot,depth}=position(r?.moves??[],id,moveTime)
+      const {slot,depth}=position(moves,id,moveTime)
       const lane=depth*frontSign
       const stagger=pose*lane*(g.chaseCut?.left===0?1:-1)
       const x=xAt(slot)+.085*step*stagger,z=standingZ+lane*(.91+.25*pose)*scale
@@ -479,11 +487,11 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
       const slide=entry?.keep===1&&n===2&&id===0?1-smooth(age/360):0
       model.position.set(x*(1-slide)+.055*tremor+.24*descent*(id%2?1:-1),jump,z)
       // A landing compresses the shell briefly. Waiting for input must not hold that squash.
-      const squish=trioWin
+      const squish=won&&n===2?0:trioWin
         ?motion*.065*Math.sin(end*.019)*Math.exp(-end/160)*(cut?1:.48)
         :landing+.062*tremor-.075*flinch+.012*breath+motion*(.075*Math.abs(run)+.1*joy*(1-bounce)+.023*selected+
           (cut?.12*Math.sin(12*end/1000)*Math.exp(-end/310):0))
-      const size=scale*(1-retryFade*.85)
+      const size=scale*(1-retryFade*.85)*(target?1+swell:1)
       model.scale.set(size*(1+squish),size*(1-squish),size)
       const inward=n===2?1-2*id:0
       const lean=-inward*(.192+.032*breath)*(1-.55*joy)
@@ -497,7 +505,7 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
       shadow.scale.setScalar(scale*(1-.63*clamp(flight/5))+.15*Math.min(1,jump))
       shadow.material.opacity=(.9-.64*clamp(jump/2))*(1-retryFade)
       const cap=body.localToWorld(vec(0,1.09,0))
-      const length=top+flight-cap.y+(n>1&&r&&!g.result?.15*Math.sin(sec*3+id*3)*(1-smooth((elapsed+450)/450)):0)
+      const length=top+flight-cap.y
       mesh.position.copy(cap)
       mesh.scale.set(n===1?1:n===2?.96:.91,length,1)
       const detached=cut&&end>=42
@@ -512,7 +520,12 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
       uniform.bend.value=bend
       const split=clamp((cutY-cap.y+flight)/length)
       const burn=target&&r&&elapsed>=0?clamp(elapsed/r.burn):0
-      const front=target&&r?fuseHeight(elapsed,r.burn,split):1
+      const front=target&&r?(contact?0:fuseHeight(elapsed,r.burn,split)):1
+      if(target&&r&&g.failed&&!contact){
+        // Use the moving cap, then latch the actual arrival frame while the shell swells.
+        contact=front<=0
+        g.tailMs=contact?end-g.blastDelay:fuseTailMs(r.burn,split)
+      }
       uniform.front.value=burn&&!detached?front:1.2
       const tip=detached?split*(1-.49*celebrate):fresh||regrow?T.MathUtils.lerp(fresh?.115:split,1,growth):1
       uniform.tip.value=tip
@@ -524,7 +537,7 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
       fibers.scale.x=mesh.scale.x
       if(cut&&after(42)){
         fx.burst(vec(cutPositions[id],cutY,z),'fiber',20)
-        loose.release(g.ended+42,split,front,won,h=>vec(ropeX(h),cap.y+h*length,cap.z))
+        loose.release(g.ended+42,split,front,won?r!.burn:0,h=>vec(ropeX(h),cap.y+h*length,cap.z))
         fallen.split.value=split
         piece.visible=true
       }
@@ -544,13 +557,13 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
       halo.visible=spark.visible=true
       spark.position.copy(p)
       spark.rotation.z=motion*sec*3.8
-      spark.scale.setScalar(.9+bright*.55+motion*Math.sin(sec*40)*.21)
+      spark.scale.setScalar(atCap?.41:.89+bright*.55+motion*Math.sin(sec*40)*.09)
       halo.position.copy(p)
-      halo.scale.setScalar(1.65+bright*1.7)
+      halo.scale.setScalar(atCap?.95:1.72+bright*1.7)
       glow.position.copy(p).z+=.38
-      glow.intensity=2+bright*5
+      glow.intensity=atCap?1.2:2+bright*5
       if(at(r!.ignite)||early&&after(g.blastDelay-r!.burn))fx.burst(p,'spark',46)
-      fx.burst(p,'spark',Math.ceil(dt*83))
+      if(!atCap)fx.burst(p,'spark',Math.ceil(dt*83))
       if(Math.random()<dt*18)fx.burst(p,'smoke',1)
     }
     ember.visible=coalGlow.visible=false
@@ -584,7 +597,7 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
     }
     sound.burn(sizzling&&!document.hidden)
     previousAge=age
-    blast(blastTime,center,scale,still)
+    blast(boom?blastTime:-1,center,scale,still)
     const bladeScale=n===1?bladeSize:bladeSize/zoom
     const speed=spring.speed*(1-align)
     const travel=n===3?speed**2/(speed**2+15**2):clamp(Math.abs(speed)/14)
@@ -601,7 +614,7 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
     const slot=mid+aim*mid
     let aimedX=xAt(slot),aimedZ=standingZ
     for(let id=0;id<n;id++){
-      const here=position(r?.moves??[],id,moveTime).slot
+      const here=position(moves,id,moveTime).slot
       const weight=smooth(1-Math.abs(here-slot)*2)
       aimedX+=weight*(cutPositions[id]-xAt(here))
       aimedZ+=weight*(cutDepth[id]-standingZ)
@@ -624,13 +637,13 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
       depth+Math.cos(rotation)*pivot*Math.sin(yaw)+front*1.45+.28*travel+.2*pose)
     scissors.model.rotation.set(0,yaw,rotation)
     const reveal=dropping&&motion?smooth((age-340)/350):1
-    const putAway=trioWin&&!chase?smooth((end-210)/320)*(1-settling):0
-    scissors.model.scale.setScalar(bladeScale*(1+motion*.045*travel+.06*front)*reveal*(1-exit)*(1-retryFade)*(1-putAway))
+    scissors.model.scale.setScalar(bladeScale*(1+motion*.045*travel+.06*front)*reveal*(1-exit)*(1-retryFade))
     blades.rotation.x=n===3?-.77:T.MathUtils.lerp(n===2?-.73:restPitch,-.25,front)
     const close=g.result&&(g.result!=='held'||g.lateMs>0)&&g.result!=='none'?smooth(end/42)*(1-settling):0
+    const releaseBlades=trioWin&&!chase?smooth((end-130)/260)*(1-settling):0
     const flutter=play*(.066*Math.sin(4.3*demoTime)-.135*Math.pow(Math.max(0,Math.sin(2.7*demoTime)),8))
     const spread=.39+flutter+.08*twitch+.023*sway+.05*travel+(burning?.045+.018*Math.sin(now*.06):0)
-    const angle=T.MathUtils.lerp(spread,n===2?.227+.23*flutter+.01*sway:.34,centerPose)*(1-close)+.07*pose+.04*Math.sin(Math.PI*clamp((end-42)/100))
+    const angle=T.MathUtils.lerp(spread,n===2?.227+.23*flutter+.01*sway:.34,centerPose)*(1-close)+.07*pose+.09*releaseBlades+.04*Math.sin(Math.PI*clamp((end-42)/100))
     blades.children[0].rotation.z=angle
     blades.children[1].rotation.z=-angle
     previous=t

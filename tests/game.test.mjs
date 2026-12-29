@@ -31,7 +31,7 @@ test('短按、取消、重复抬手和首次保护',()=>{
   g.tick(1750);assert.equal(g.press(1750,0),true)
 })
 test('点火边界、假火和超时只结算一次',()=>{
-  for(const [offset,expected] of [[-1,'early'],[0,'cut'],[899,'cut'],[900,'late']]){
+  for(const [offset,expected] of [[-1,'early'],[0,'cut'],[719,'cut'],[720,'late']]){
     const g=start(2)
     assert.equal(cut(g,offset),expected)
   }
@@ -58,7 +58,7 @@ test('通关奖励、连剪和教学记录',()=>{
   g.tick(10100);g.press(11000,0);g.release(11400)
   assert.equal(g.assist,1)
   g.tick(12050);g.press(13000,0);g.tick(13300)
-  assert.equal(g.round.burn,1040)
+  assert.equal(g.round.burn,840)
   cut(g)
   assert.equal(g.assist,0)
 })
@@ -105,6 +105,8 @@ test('Boss 进度保留并进入无限关，连剪单次基础分封顶 200',()=
 test('前十关配置、无限关洗牌缓存及难度下限',()=>{
   const level=levelBook()
   assert.deepEqual(Array.from({length:10},(_,i)=>level(i+1).ms),[1200,900,1400,1200,1800,1420,1250,1110,1380,1300])
+  assert.equal(plan(level(1),0,true,1).burn,960)
+  assert.equal(plan(level(5),0,true,1).burn,1440)
   for(let n=11;n<=151;n+=5){
     const group=Array.from({length:5},(_,i)=>level(n+i))
     assert.equal(new Set(group.map(l=>l.kind)).size,5)
@@ -112,6 +114,7 @@ test('前十关配置、无限关洗牌缓存及难度下限',()=>{
     for(const l of group){
       assert.equal(l.need,2)
       assert.equal(l.kind,level(l.n).kind)
+      assert.ok(plan(l,0,false,1).burn>=410)
       if(n>100)assert.equal(l.ms,({rush:410,trio:820,twins:420,crowd:850,boss:880})[l.kind])
     }
   }
@@ -204,6 +207,31 @@ test('待机只有假动作，盖子先闭合再弹开，假火和受惊反应�
       assert.equal(rest.reach,0)
     }
   }
+})
+test('随机慢开盖先悬停小火，突然点线，只有真点火后才可剪',async()=>{
+  const {gesture}=await import('../src/lighter.ts')
+  const level=levelBook()
+  const pauses=new Set()
+  for(let seed=0;seed<100;seed++){
+    const r=plan(level(5),0,true,seed*76543)
+    const a=r.actions.at(-1)
+    pauses.add(a.pause||0)
+    if(!a.pause)continue
+    assert.ok(r.actions.at(-2).at+470<r.ignite-750-a.pause)
+    const opening=gesture(a,a.at-350-a.pause)
+    assert.ok(opening.shut>.25&&opening.shut<.75)
+    const hold=gesture(a,a.at-120)
+    assert.ok(hold.flame>0&&hold.flame<.4&&hold.reach<.8)
+    const hit=gesture(a,a.at)
+    assert.equal(hit.flame,1)
+    assert.equal(hit.reach,1)
+    for(const delay of [-120,-1,0]){
+      const g=start(5)
+      g.round=r
+      assert.equal(cut(g,delay),delay<0?'early':'cut')
+    }
+  }
+  assert.ok(pauses.has(0)&&pauses.size>5)
 })
 test('最高分在整局结束时更新，最长连剪在失误后保留',()=>{
   const g=start()
@@ -308,6 +336,37 @@ test('三人构图给两侧和相邻角色留有空隙，双人保持靠近',asy
   }
 })
 
+test('三人演示左右轮换，长按时跑完当前换位，正式回合独立换位和判定',()=>{
+  const g=new Game()
+  for(const n of [1,3,5]){
+    g.level=g.book(n)
+    assert.equal(g.demoSwaps(0,n!==5).length,0)
+  }
+  const first=g.demoSwaps(100,true)[0]
+  assert.equal(first.left,0)
+  const next=g.demoSwaps(first.at+first.duration,true)[0]
+  assert.equal(next.left,1)
+  assert.deepEqual(g.cast,[1,0,2])
+  assert.equal(g.round,null)
+  const now=next.at+next.duration/2
+  g.press(now,150)
+  assert.equal(position(g.demoSwaps(now,true),1,now).slot,1.5)
+  g.tick(now+300)
+  assert.equal(g.demoSwaps(now+300,true).length,0)
+  assert.deepEqual(g.cast,[1,2,0])
+  assert.equal(g.score,0)
+  assert.ok(g.round.moves.some(m=>m.at<g.round.ignite))
+  assert.equal(cut(g),'cut')
+})
+test('按住时取消尚未启动的演示换位',()=>{
+  const g=new Game()
+  g.level=g.book(6)
+  g.demoSwaps(0,true)
+  g.press(100,100)
+  assert.equal(g.demoSwaps(120,true).length,0)
+  assert.deepEqual(g.cast,[0,1,2])
+})
+
 test('同阵容续关保留换位后的角色和断线位置，新增角色才从上方落下',()=>{
   const single=start()
   cut(single)
@@ -358,7 +417,7 @@ test('剪掉的绳头落地后继续烧到断口，熄灭后保持焦黑并消�
   for(const x of [-1.54,0,1.54]){
     for(const fps of [30,60,120]){
       const piece=new LooseFuse()
-      piece.release(0,.24,.87,true,u=>new Vector3(x,1.6+4.6*u,0))
+      piece.release(0,.24,.87,1200,u=>new Vector3(x,1.6+4.6*u,0))
       let onGround=false,lastFront=1
       for(let frame=0;frame<=fps*1.7;frame++){
         const t=frame*1000/fps
@@ -375,12 +434,28 @@ test('剪掉的绳头落地后继续烧到断口，熄灭后保持焦黑并消�
     }
   }
 })
+test('断线按未烧长度等速燃烧，短线空中熄灭仍会落地，长线落地继续烧',async()=>{
+  const {LooseFuse}=await import('../src/looseFuse.ts')
+  const {Vector3}=await import('three')
+  for(const ms of [10,120,600,1800]){
+    const piece=new LooseFuse()
+    const split=.25,front=split+(1-split)*ms/1920
+    piece.release(100,split,front,1920,u=>new Vector3(0,1.6+4.6*u,0))
+    assert.equal(piece.update(100+ms/2,5).front,(split+front)/2)
+    assert.equal(piece.update(100+ms-1,5).alight,true)
+    assert.equal(piece.update(100+ms,5).alight,false)
+    assert.equal(piece.landed,ms>500)
+    assert.equal(piece.update(100+Math.max(ms,750),5).fade,0)
+    assert.ok(piece.landed)
+    assert.equal(piece.update(100+ms+1200,5).fade,1)
+  }
+})
 test('错剪的断线不凭空着火，落地回弹在静止后归零',async()=>{
   const {LooseFuse}=await import('../src/looseFuse.ts')
   const {Vector3}=await import('three')
   const {arrival}=await import('../src/actors.ts')
   const piece=new LooseFuse()
-  piece.release(0,.34,1,false,u=>new Vector3(0,1.6+4.6*u,0))
+  piece.release(0,.34,1,0,u=>new Vector3(0,1.6+4.6*u,0))
   assert.equal(piece.update(840,5).alight,false)
   assert.equal(arrival(-470).drop,1)
   assert.equal(arrival(0).drop,0)
@@ -514,4 +589,33 @@ test('火星到达刀口即过期，刀口以下和低帧率延迟松手都不�
       if(delta>=0)assert.equal(g.score,0)
     }
   }
+})
+
+test('引线从顶端到帽口等速，经过刀口不加速，触底后保持在零',async()=>{
+  const {fuseHeight,fuseTailMs}=await import('../src/levels.ts')
+  for(const ms of [410,900,1200,1800,2660]){
+    for(const split of [.17,.25,.36,.43]){
+      const before=fuseHeight(ms-50,ms,split)-split
+      const after=split-fuseHeight(ms+50,ms,split)
+      assert.ok(Math.abs(before-after)<1e-9)
+      const total=ms+fuseTailMs(ms,split)
+      for(let i=0;i<=20;i++)assert.ok(Math.abs(fuseHeight(total*i/20,ms,split)-(1-i/20))<1e-9)
+      assert.equal(fuseHeight(total+100,ms,split),0)
+    }
+  }
+})
+
+test('掉帧不推迟刀口判定，最后一心等触底停顿和爆炸结束再结算',()=>{
+  const g=start(5)
+  g.lives=1
+  g.records.taught=true
+  const deadline=300+g.round.ignite+g.round.burn
+  g.tick(deadline+84)
+  assert.equal(g.ended,deadline)
+  g.tailMs=690
+  assert.equal(g.explodeAt,690+260)
+  g.tick(deadline+g.explodeAt+939)
+  assert.equal(g.over,false)
+  g.tick(deadline+g.explodeAt+940)
+  assert.equal(g.over,true)
 })

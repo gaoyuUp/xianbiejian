@@ -1,4 +1,4 @@
-import {levelBook, plan, position, smooth, type Move, type Round} from './levels.ts'
+import {cutRemaining,levelBook, plan, position, smooth, type Move, type Round} from './levels.ts'
 
 export type Result = 'cut'|'early'|'wrong'|'none'|'late'|'held'
 export type Records = {best:number,streak:number,level:number,fastest:number,taught:boolean}
@@ -47,7 +47,7 @@ export class Game {
 
   press(now:number,x:number){
     if(this.waitingForHold){
-      if(this.resumeAt!==null||now-this.ended<this.nextPressDelay)return false
+      if(this.resumeAt!==null)return false
       this.resumeAt=now
       this.origin=x
       return true
@@ -69,9 +69,9 @@ export class Game {
   }
   get nextPressDelay(){return this.cleared?1350:880}
   get cutDuration(){return this.chaseCut?2100:this.nextPressDelay}
-  get waitingForHold(){return !!this.chaseCut&&!this.cleared}
-  get chaseSettleAt(){
-    if(this.waitingForHold)return this.resumeAt===null?Infinity:this.resumeAt-this.ended+300
+  get waitingForHold(){return this.result==='cut'&&!this.cleared}
+  get settleAt(){
+    if(this.waitingForHold)return this.resumeAt===null?Infinity:Math.max(this.nextPressDelay,this.resumeAt-this.ended+300)
     return this.cutDuration-455
   }
   // The input clock stays frozen. Only the animation finishes an in-flight swap.
@@ -83,7 +83,7 @@ export class Game {
     if(move){
       const hold=Math.max(t,move.at+.5*move.duration)
       const stop=t+(hold-t)*smooth(elapsed/155)
-      return stop+(move.at+move.duration-stop)*smooth((elapsed-this.chaseSettleAt)/310)
+      return stop+(move.at+move.duration-stop)*smooth((elapsed-this.settleAt)/310)
     }
     return this.round.moves.reduce((time,m)=>m.at<=t?Math.max(time,Math.min(t+elapsed,m.at+m.duration)):time,t)
   }
@@ -157,7 +157,7 @@ export class Game {
   }
   tick(now:number){
     if(this.waitingForHold){
-      const settled=this.ended+this.chaseSettleAt+310
+      const settled=this.ended+this.settleAt+310
       if(now>=settled){
         this.advance(settled)
         this.press(settled,this.origin)
@@ -186,7 +186,7 @@ export class Game {
     this.arm(now)
     if(now>=this.centerAt)this.select(1)
     const r=this.round
-    if(r&&this.time(now)>=r.ignite+r.burn)this.finish('held',now)
+    if(r&&cutRemaining(this.time(now)-r.ignite,r.burn)<=0)this.finish('held',now)
   }
   cancel(){
     this.resumeAt=null
@@ -218,7 +218,7 @@ export class Game {
     if(now>=this.centerAt)this.select(1)
     const t=this.time(now)
     if(t<r.ignite)return this.finish('early',now)
-    if(t>=r.ignite+r.burn)return this.finish('late',now)
+    if(cutRemaining(t-r.ignite,r.burn)<=0)return this.finish('late',now)
     if(this.selected<0)return this.finish('none',now)
     const slot=Math.round(position(r.moves,r.target,t).slot)
     this.cutId=r.target
@@ -257,7 +257,7 @@ export class Game {
         rec.fastest=Math.min(rec.fastest||Infinity,reaction)
       }
     }else{
-      const remaining=this.round!.ignite+this.round!.burn-this.time(now)
+      const remaining=cutRemaining(this.time(now)-this.round!.ignite,this.round!.burn)
       this.blastDelay=result==='early'?920+this.round!.burn:Math.max(0,remaining)
       if(result==='late')this.lateMs=Math.max(1,Math.round(-remaining))
       this.combo=0

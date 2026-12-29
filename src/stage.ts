@@ -68,8 +68,10 @@ export function stage(canvas:HTMLCanvasElement){
   scene.add(wall)
   const map=gradient()
   let dpr=Math.min(2,devicePixelRatio)
+  const viewport={bottom:0}
   function resize(){
     const w=canvas.clientWidth,h=canvas.clientHeight
+    viewport.bottom=(parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-bottom'))||0)/h
     camera.aspect=w/h
     camera.updateProjectionMatrix()
     renderer.setPixelRatio(dpr)
@@ -82,5 +84,5 @@ export function stage(canvas:HTMLCanvasElement){
   function lowerQuality(){
     if(dpr>1){dpr=Math.max(1,dpr-.25);resize()}
   }
-  return {renderer,scene,camera,key,glow,dim,map,lowerQuality,resize,resolution}
+  return {renderer,scene,camera,key,glow,dim,map,lowerQuality,resize,resolution,viewport}
 }

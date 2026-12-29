@@ -93,11 +93,11 @@ test('Boss 进度保留并进入无限关，连剪单次基础分封顶 200',()=
   cut(g,150)
   assert.equal(g.score,200)
   g.tick(g.ended+g.cutDuration)
-  g.press(9000,0);g.release(9400)
+  g.press(9000,0);g.tick(9910);g.release(10000)
   assert.equal(g.wins,1);assert.equal(g.lives,2)
   for(let i=0;i<2;i++){
     const time=g.ended+g.cutDuration+150
-    g.tick(time);g.press(time,0);g.tick(time+300);cut(g,150)
+    g.tick(time);g.press(time,0);g.tick(time+910);cut(g,150)
   }
   assert.equal(g.score,910)
   g.tick(g.ended+g.cutDuration);assert.equal(g.level.n,11)
@@ -340,6 +340,11 @@ test('同一关继续剪和无限关切换时，出场动画与目标个数匹�
     cut(g,100)
     const before=g.cleared
     g.tick(g.ended+g.cutDuration)
+    if(!before){
+      assert.equal(g.entry,null)
+      g.press(g.ended+3000,130)
+      g.tick(g.ended+3610)
+    }
     assert.equal(g.entry.keep,count===g.level.count||count===1?count:0)
     assert.equal(g.level.n,n+Number(before))
     assert.equal(new Set(g.cast).size,3)
@@ -431,8 +436,8 @@ test('移动剪中后短按和取消保留结果，再次按住衔接下一轮�
   g.round.moves=[{at:g.round.ignite+320,left:0,duration:290}]
   cut(g,470)
   assert.ok(g.chaseCut)
-  assert.equal(g.press(g.ended+879,100),false)
-  assert.equal(g.press(g.ended+880,100),true)
+  assert.equal(g.press(g.ended+879,100),true)
+  assert.equal(g.press(g.ended+880,100),false)
   assert.equal(g.release(g.ended+1020),'short')
   g.tick(g.ended+5000)
   assert.ok(g.chaseCut)
@@ -465,4 +470,48 @@ test('追剪达到通关次数时保持原来的自动升级',()=>{
   g.tick(g.ended+2100)
   assert.equal(g.level.n,7)
   assert.equal(g.wins,0)
+})
+
+test('普通多剪关卡停在本轮结果，保持按下才衔接，不丢进度',()=>{
+  for(const n of [5,7,10,11,15]){
+    const g=start(n)
+    cut(g,100)
+    assert.equal(g.chaseCut,null)
+    g.tick(g.ended+60000)
+    assert.equal(g.result,'cut')
+    assert.equal(g.wins,1)
+    const at=g.ended+61000
+    assert.ok(g.press(at,80))
+    assert.equal(g.release(at+200),'short')
+    g.tick(at+1000)
+    assert.equal(g.result,'cut')
+    assert.ok(g.press(at+1200,80))
+    g.tick(at+1810)
+    assert.equal(g.entry.changed,false)
+    assert.equal(g.round,null)
+    g.tick(at+2110)
+    assert.ok(g.round)
+    assert.equal(g.level.n,n)
+    assert.equal(g.wins,1)
+    assert.equal(g.score,100)
+  }
+})
+
+test('火星到达刀口即过期，刀口以下和低帧率延迟松手都不加分',async()=>{
+  const {fuseHeight}=await import('../src/levels.ts')
+  for(const n of [1,2,3,5,10,15]){
+    for(const delta of [-1,0,1,90,250]){
+      const g=start(n)
+      const r=g.round,t=r.burn+delta
+      for(const split of [.18,.31,.42]){
+        const height=fuseHeight(t,r.burn,split)
+        if(delta<0)assert.ok(height>split)
+        else if(delta===0)assert.equal(height,split)
+        else assert.ok(height<split&&height>=0)
+      }
+      const result=cut(g,t)
+      assert.equal(result,delta<0?'cut':'late')
+      if(delta>=0)assert.equal(g.score,0)
+    }
+  }
 })

@@ -1,5 +1,6 @@
 :root{
   --height:100vh;
+  --safe-bottom:env(safe-area-inset-bottom,0px);
   --col:min(100vw,calc(var(--height)*.62));
   --u:calc(min(var(--col),max(var(--height)*.5,242px)) / 100);
   --cream:#fff4dc;
@@ -202,6 +203,6 @@ section{text-shadow:0 .5em var(--dark);filter:drop-shadow(0 0 1.5em #06383aca)}
   .wechat #score{font-size:5.65em}
   .wechat .row{gap:1.7em}
   .wechat #challenge{left:auto;right:14em;transform:none}
-  .wechat .multi footer{bottom:1em}
+  .wechat .multi footer{bottom:calc(var(--safe-bottom) + 1em)}
   .wechat #slider svg{width:41em;height:7em}
 }

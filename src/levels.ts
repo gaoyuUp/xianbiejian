@@ -45,6 +45,14 @@ export function levelBook(random=Math.random) {
 
 export const clamp=(v:number)=>Math.min(1,Math.max(0,v))
 export const smooth=(v:number)=>clamp(v)**2*(3-2*clamp(v))
+// The advertised window ends at the blades. Only a missed fuse burns the tail.
+export const tailMs=200
+export const cutRemaining=(elapsed:number,burn:number)=>burn-elapsed
+export function fuseHeight(elapsed:number,burn:number,split:number){
+  const left=cutRemaining(elapsed,burn)
+  return left>0?split+(1-split)*clamp(left/burn):split*clamp(1+left/tailMs)
+}
+
 export type Move={at:number,duration:number,left:number}
 export type Action={at:number,id:number,slot:number,type:'lean'|'dud'|'tease'|'sweep'|'ignite'}
 export function plan(l:Level,assist:number,first:boolean,seed:number){

@@ -5,16 +5,17 @@ import {stage} from './stage.ts'
 import {Effects,flame,explosion,fuelWindow} from './effects.ts'
 import {rope} from './rope.ts'
 import {FuelMotion,gesture,idleCue} from './lighter.ts'
-import {clamp,position,smooth,type Round,type Action} from './levels.ts'
+import {clamp,fuseHeight,tailMs,position,smooth,type Round,type Action} from './levels.ts'
 import type {Game} from './game.ts'
 import type {Sound} from './audio.ts'
 
 const vec=(x=0,y=0,z=0)=>new T.Vector3(x,y,z)
 const reduced=matchMedia('(prefers-reduced-motion: reduce)')
+const standingZ=.4
 const names=['duck','crab','toast']
 export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fraction:number)=>void){
   const startup=load(first,progress)
-  const {scene,camera,renderer,key,dim,map,glow,lowerQuality,resize,resolution}=stage(canvas)
+  const {scene,camera,renderer,key,dim,map,glow,lowerQuality,resize,resolution,viewport}=stage(canvas)
   await startup
   function actor(name:string){
     const gltf=library.get(name)!
@@ -187,7 +188,7 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
     if(r!==lastRound){lastRound=r;previous=-Infinity;previousEnd=-Infinity}
     const won=g.result==='cut',early=g.result==='early'
     // Show the last ember at the cap before the flash, without extending the input window.
-    const explodeAt=g.blastDelay+90
+    const explodeAt=g.blastDelay+tailMs+90
     const blastTime=end-explodeAt
     const boom=blastTime>=0
     const elapsed=r?(g.failed?r.burn+end-g.blastDelay:t-r.ignite):-Infinity
@@ -220,23 +221,29 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
     const passed=(ms:number)=>previousAge<ms&&age>=ms&&age-ms<180
     const dropping=entry&&entry.keep<n
     const chase=g.chaseCut!==null
-    const pose=chase?smooth((end-42)/175)*(1-smooth((end-g.chaseSettleAt)/310)):0
+    const settling=won?smooth((end-g.settleAt)/310):0
+    const trioWin=n===3&&won
+    const celebrate=trioWin?smooth((end-90)/310)*(1-settling):0
+    const pose=chase?smooth((end-42)/175)*(1-settling):0
     const exit=g.replaceCast?motion*smooth((end-g.cutDuration+270)/294):0
     const compact=canvas.clientHeight<480
     const room=g.failed?smooth((blastTime-600)/560):0
     const distance=n===3?1.14:n===2?.5:0
     framing+=(distance+room*(compact?.6:.4)-framing)*(1-Math.exp(-dt*10))
-    const height=Math.max((compact&&n>1?10.5:10)+framing,3.98/camera.aspect)
+    // Reserve the phone inset at the bottom without pushing the lighter into the HUD.
+    const height=Math.max(((n===1?10.85:10.68)+framing)/(1-viewport.bottom),3.98/camera.aspect)
     const width=height*camera.aspect
     const {scale,step}=formation(n,width)
     const xAt=(slot:number)=>(slot-(n-1)/2)*step
-    const push=r&&!g.result?smooth(t/r.ignite):0
-    const goal=burning?(n===1?1.06:1.035):won?1.04+.045*pose:1+push*(n===1?.038:.025)
-    zoom+=(goal-zoom)*(1-Math.exp(-dt*10))
+    // Move the camera along its viewing axis from the press to ignition.
+    const push=g.down===null?0:smooth((t+300)/((r?.ignite??2200)+300))
+    const goal=g.result ? .975 : 1+push*(n===1?.085:.07)
+    zoom+=((still?1:goal)-zoom)*(1-Math.exp(-dt*(g.result?5:10)))
     const shake=(flash*.19+bright*.045)*motion
-    camera.position.set(sway*.11+shake*Math.sin(now),6+shake*Math.cos(now),height/2/Math.tan(Math.PI*25/360))
-    camera.lookAt(.035*sway,4.08+.2*Math.max(0,framing-.5)-.36*room,0)
-    camera.zoom=1+(zoom-1)*motion
+    const focusY=3.87+.2*Math.max(0,framing-.5)-.36*room-height*viewport.bottom*.5
+    const distanceZ=height/2/Math.tan(Math.PI*25/360)
+    camera.position.set(sway*.11+shake*Math.sin(now),focusY+(6-focusY)/zoom+shake*Math.cos(now),distanceZ/zoom)
+    camera.lookAt(.035*sway,focusY,0)
     camera.updateProjectionMatrix()
     key.intensity=burning?1.17:2.6-charred*1.82
     scene.environmentIntensity=burning?.34:.92-.71*charred
@@ -344,9 +351,9 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
       if(n===1){
         // Keep the lower corner of the case in frame as it swings out.
         const span=1.66*Math.sin(Math.max(0,angle))+.47*Math.cos(angle)
-        x=Math.min(x,width*.47-span)
+        x=Math.min(x,width*.47/zoom-span)
       }else{
-        const limit=width*.46
+        const limit=width*.46/zoom
         x=T.MathUtils.clamp(x,-limit+(mirror?1.56:.62)*lampScale,limit-(mirror?.62:1.56)*lampScale)
       }
       const withdraw=smooth(end/300)
@@ -373,10 +380,10 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
         flick=smooth((end-805)/52)*(1-smooth((end-950)/80))
         if(after(805)){sound.play('strike');sound.play('flame');strike=true}
       }
-      if(won)open*=1-smooth((end-310)/310)
+      if(won)open*=1-smooth((end-310)/310)*(1-settling)
       if(entry?.changed||dropping)y+=motion*(entry?.keep===n?2.6:5)*(1-smooth((age-75)/460))
       if(g.cleared&&!g.replaceCast)y+=motion*2.6*smooth((end-g.cutDuration+340)/340)
-      if(chase)y+=motion*5.6*smooth(end/300)*(1-smooth((end-g.chaseSettleAt)/455))
+      if(chase)y+=motion*5.6*smooth(end/300)*(1-smooth((end-g.settleAt)/455))
       y+=exit*6
       y+=motion*kick*2.2
       angle+=motion*kick*1.3
@@ -441,7 +448,7 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
       const {slot,depth}=position(r?.moves??[],id,moveTime)
       const lane=depth*frontSign
       const stagger=pose*lane*(g.chaseCut?.left===0?1:-1)
-      const x=xAt(slot)+.085*step*stagger,z=lane*(.91+.25*pose)*scale
+      const x=xAt(slot)+.085*step*stagger,z=standingZ+lane*(.91+.25*pose)*scale
       const target=r?.target===id,cut=g.cutId===id
       const run=motion*depth*(1-pose)
       const lag=now-startle-29*Math.abs(slot-source)
@@ -449,8 +456,8 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
       const tremor=motion*reaction*Math.sin(lag*.063+id)
       const flinch=motion*reaction*Math.sin(Math.PI*clamp(lag/178))
       const stepLift=Math.abs(run*Math.sin(sec*39))*.14
-      const joy=won?smooth((end-85-id*26)/180):0
-      const bounce=won?joy*Math.abs(Math.sin((end-id*40)*.009))*(1-pose):0
+      const joy=won?smooth((end-85-id*26)/180)*(1-settling):0
+      const bounce=won?joy*Math.abs(Math.sin((end-id*40)*.009))*(1-pose)*(1-smooth((end-510)/425)):0
       const fresh=entry&&id>=entry.keep
       const regrow=entry?.regrow===id
       const impact=470+id*82
@@ -471,18 +478,21 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
       const breath=motion*Math.sin(sec*(2.68+id*.16)+id*2.25)
       const slide=entry?.keep===1&&n===2&&id===0?1-smooth(age/360):0
       model.position.set(x*(1-slide)+.055*tremor+.24*descent*(id%2?1:-1),jump,z)
-      const squish=landing+.062*tremor-.075*flinch+.012*breath+motion*(.075*Math.abs(run)+.1*joy*(1-bounce)*(1-pose)+.023*selected+
-        (cut?.12*Math.sin(12*end/1000)*Math.exp(-end/310):0))
+      // A landing compresses the shell briefly. Waiting for input must not hold that squash.
+      const squish=trioWin
+        ?motion*.065*Math.sin(end*.019)*Math.exp(-end/160)*(cut?1:.48)
+        :landing+.062*tremor-.075*flinch+.012*breath+motion*(.075*Math.abs(run)+.1*joy*(1-bounce)+.023*selected+
+          (cut?.12*Math.sin(12*end/1000)*Math.exp(-end/310):0))
       const size=scale*(1-retryFade*.85)
       model.scale.set(size*(1+squish),size*(1-squish),size)
       const inward=n===2?1-2*id:0
       const lean=-inward*(.192+.032*breath)*(1-.55*joy)
       const glanceAtScissors=play*(.14+.32*Math.max(0,Math.sin(sec*2.8+id*.34)))
       const attentionX=T.MathUtils.lerp(focusX,aim*mid*step,glanceAtScissors)
-      const look=boom?0:(attentionX-x)*(1-pose)
+      const look=boom?0:T.MathUtils.lerp(attentionX-x,.32*Math.sin(sec*1.6+color)-.28*x,celebrate)
       const glance=motion*(.03*Math.sin(sec*1.71+id*2.1)+.019*breath)
-      body.rotation.set(-.05,run*.51+.074*Math.tanh(look),lean+glance+.26*descent*(id%2?-1:1)-.22*run+.12*joy*sway*(1-pose)+.105*tremor)
-      animate(sec,color,look,run,panic,joy,target?charred:0,selected,n===2,Math.min(1,flinch*1.65),pose)
+      body.rotation.set(-.05,run*.51+.074*Math.tanh(look),lean+glance+.26*descent*(id%2?-1:1)-.22*run+.12*joy*sway*(1-celebrate)+.105*tremor)
+      animate(sec,color,look,run,panic,joy,target?charred:0,selected,n===2,Math.min(1,flinch*1.65),celebrate,cut)
       shadow.position.set(model.position.x,.008,z)
       shadow.scale.setScalar(scale*(1-.63*clamp(flight/5))+.15*Math.min(1,jump))
       shadow.material.opacity=(.9-.64*clamp(jump/2))*(1-retryFade)
@@ -502,9 +512,9 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
       uniform.bend.value=bend
       const split=clamp((cutY-cap.y+flight)/length)
       const burn=target&&r&&elapsed>=0?clamp(elapsed/r.burn):0
-      const front=1-burn
+      const front=target&&r?fuseHeight(elapsed,r.burn,split):1
       uniform.front.value=burn&&!detached?front:1.2
-      const tip=detached?split*(1-.49*pose):fresh||regrow?T.MathUtils.lerp(fresh?.115:split,1,growth):1
+      const tip=detached?split*(1-.49*celebrate):fresh||regrow?T.MathUtils.lerp(fresh?.115:split,1,growth):1
       uniform.tip.value=tip
       fibers.visible=(!burn||detached)&&!(target&&boom)
       const ropeX=(h:number)=>cap.x+mesh.scale.x*(bend*h+bow*Math.sin(Math.PI*h)+.045*Math.sin(7*h)+ripple*h/Math.max(.1,tip)*Math.sin(uniform.phase.value-8*h/Math.max(.1,tip)))
@@ -589,34 +599,35 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
     // Fit the open jaws to the same curved 3D point used to sever the strand.
     // Between slots, keep following the drag instead of snapping to a passing actor.
     const slot=mid+aim*mid
-    let aimedX=xAt(slot),aimedZ=0
+    let aimedX=xAt(slot),aimedZ=standingZ
     for(let id=0;id<n;id++){
       const here=position(r?.moves??[],id,moveTime).slot
       const weight=smooth(1-Math.abs(here-slot)*2)
       aimedX+=weight*(cutPositions[id]-xAt(here))
-      aimedZ+=weight*cutDepth[id]
+      aimedZ+=weight*(cutDepth[id]-standingZ)
     }
     const actual=g.cutId>=0?T.MathUtils.lerp(aimedX,cutPositions[g.cutId],align):aimedX
     const depth=g.cutId>=0?T.MathUtils.lerp(aimedZ,cutDepth[g.cutId],align):aimedZ
     const retreat=early?smooth(end/125)*(1-smooth((blastTime+100)/660)):0
     const pivot=bladeScale*((n===3?.78:n===2?.76:.72)+(n===1?play*.108*Math.sin(demoTime*2.7):0)+retreat*(n===1?1.15:.38))
     // Turn the outside handle away from the camera as the cut zooms in.
-    const margin=width*.445/camera.zoom-Math.abs(actual)
+    const margin=width*.445/zoom-Math.abs(actual)
     const fit=Math.acos(clamp(margin/(pivot+1.82*bladeScale)))
     const yaw=n===2?aim*Math.max(fit,clamp((6-width)*.36))+.38*play*travel:0
     // Keep the open handles in front of both caps, just above the pupils.
     const front=n===2?centerPose:0
     const startleLift=motion*force*clamp(1-(now-startle)/270)
-    const y=cutY-.15*pose+(n===3?.31*startleLift:0)+front*(.66+.45*startleLift)
-      +(.025*sway+play*(.063*Math.sin(3*demoTime)+(n===1?.13:0))+.05*twitch)*(1-align)
+    const y=cutY-.15*pose+(n===3&&!burning?.31*startleLift:0)+front*(.66+.45*startleLift)
+      +(.025*sway+play*(.063*Math.sin(3*demoTime)+(n===1?.13:0))+.05*twitch)*(1-align)*(burning?0:1)
     scissors.model.position.set(actual-Math.cos(rotation)*pivot*Math.cos(yaw),
       y-Math.sin(rotation)*pivot+motion*((n===2?.28:.16)*travel+kick*1.52),
       depth+Math.cos(rotation)*pivot*Math.sin(yaw)+front*1.45+.28*travel+.2*pose)
     scissors.model.rotation.set(0,yaw,rotation)
     const reveal=dropping&&motion?smooth((age-340)/350):1
-    scissors.model.scale.setScalar(bladeScale*(1+motion*.045*travel+.06*front)*reveal*(1-exit)*(1-retryFade))
+    const putAway=trioWin&&!chase?smooth((end-210)/320)*(1-settling):0
+    scissors.model.scale.setScalar(bladeScale*(1+motion*.045*travel+.06*front)*reveal*(1-exit)*(1-retryFade)*(1-putAway))
     blades.rotation.x=n===3?-.77:T.MathUtils.lerp(n===2?-.73:restPitch,-.25,front)
-    const close=g.result&&(g.result!=='held'||g.lateMs>0)&&g.result!=='none'?smooth(end/42):0
+    const close=g.result&&(g.result!=='held'||g.lateMs>0)&&g.result!=='none'?smooth(end/42)*(1-settling):0
     const flutter=play*(.066*Math.sin(4.3*demoTime)-.135*Math.pow(Math.max(0,Math.sin(2.7*demoTime)),8))
     const spread=.39+flutter+.08*twitch+.023*sway+.05*travel+(burning?.045+.018*Math.sin(now*.06):0)
     const angle=T.MathUtils.lerp(spread,n===2?.227+.23*flutter+.01*sway:.34,centerPose)*(1-close)+.07*pose+.04*Math.sin(Math.PI*clamp((end-42)/100))

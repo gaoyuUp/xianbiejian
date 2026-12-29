@@ -33,9 +33,10 @@ export function face(root:T.Object3D){
     body.add(drop)
     return {eye,white,pupil,lid,brow,happy,drop}
   })
-  return (sec:number,id:number,gaze:number,run:number,panic:number,joy:number,soot:number,selected:number,pair=false,flinch=0,relief=0)=>{
+  return (sec:number,id:number,gaze:number,run:number,panic:number,joy:number,soot:number,selected:number,pair=false,flinch=0,relief=0,cut=false)=>{
     const stride=Math.sin(sec*39+id*Math.PI)
     const effort=Math.abs(run)
+    const cheer=sec*(2.7+id*.24)+id*2.1
     const blink=Math.max(flinch,Math.pow(Math.max(0,Math.sin(sec*(2.14+.085*id)+id*2.75)),104))
     body.children[1].visible=soot===0
     shell.material.color.copy(paint).lerp(coal,soot)
@@ -47,11 +48,11 @@ export function face(root:T.Object3D){
       const side=i?1:-1
       const wide=panic*(1-soot)*(pair?.38:1)
       eye.position.x=side*((colored?.307:.347)+.037*wide)
-      eye.scale.set((colored?1.1:1)+.3*wide+.05*selected,(colored?1.12:1)+.16*wide+.05*soot,1)
+      eye.scale.set((colored?1.1:1)+.3*wide+.05*selected*(1-relief),(colored?1.12:1)+.16*wide+.05*soot,1)
       happy.visible=joy>.44&&relief<.2
       white.visible=!happy.visible
-      pupil.visible=!happy.visible&&(relief>.2||blink<.38)
-      const shut=Math.max(blink*(1-relief),soot*.25)
+      pupil.visible=!happy.visible&&blink<.38
+      const shut=Math.max(blink,soot*.25)
       lid.visible=!happy.visible&&shut>.025
       lid.children[0].rotation.x=-1.55+3.08*shut
       // Keep the pupil on the convex eye surface. The inner eye converges
@@ -64,7 +65,7 @@ export function face(root:T.Object3D){
       pupil.scale.setScalar(relief>.2?.85:pair?(.81-.42*panic)*(1-.62*soot):(colored?.81-.62*panic:.94-.73*panic)*(1-.36*soot))
       if(brow){
         brow.position.y=.442+.06*wide+.035*joy
-        brow.rotation.z=side*(.36*joy-.33-.15*wide)
+        brow.rotation.z=side*(.36*joy-.33-.15*wide-.14*relief)
       }
       drop.visible=panic>.14&&soot===0&&joy<.1
       drop.scale.set(.035,.065,.035).multiplyScalar(panic)
@@ -78,7 +79,7 @@ export function face(root:T.Object3D){
     open.scale.set(.076,.105+.027*Math.sin(sec*18),.06)
     open.position.z=1.01
     grin.visible=relief>=.2
-    grin.scale.set(1.12,relief,1)
+    grin.scale.set(1.06,relief*(.94+.07*Math.sin(cheer)),1)
     const stroll=sec*3+id
     const worry=(1-joy)*(1-effort)*(1-soot)
     const [reach,restY,forward]=glovePose[id]
@@ -94,10 +95,10 @@ export function face(root:T.Object3D){
         mix(-.22,height,worry)+.42*phase*run+joy*(.93+.13*Math.sin(sec*19+i)),
         mix(.48,forward,worry)+.29*effort)
       if(relief>0){
-        const clasp=id!==1
-        hand.position.x=mix(hand.position.x,side*(clasp?.42:1),relief)
-        hand.position.y=mix(hand.position.y,(clasp?-.54:-.22)+.04*Math.sin(stroll+i),relief)
-        hand.position.z=mix(hand.position.z,clasp?.92:.42,relief)
+        const wave=Math.sin(cheer+i*1.1)
+        hand.position.x=mix(hand.position.x,side*(cut?.39+.035*wave:.99),relief)
+        hand.position.y=mix(hand.position.y,cut?-.54+.07*wave:-.25+.13*wave,relief)
+        hand.position.z=mix(hand.position.z,cut?.94:.46,relief)
       }
       hand.rotation.z=-side*(worry*(id===2?1.13:.42)+joy*1.6*(1-relief))
     }

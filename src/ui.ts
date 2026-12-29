@@ -31,7 +31,7 @@ const strings={
   chaseMouse:['按住左键滑动，追着火花剪','Hold and drag to follow the spark','左ボタン長押しで火花を追う'],
   switchFuse:['左右滑，换一根','Slide to change fuses','左右にスライドして選ぶ'],
   lastHeart:['最后一颗心！按住重试','Last heart! Hold to retry','最後のライフ！長押しで再挑戦'],
-  resume:['按住继续，还需剪断 # 次','Hold to continue · # left','長押しで続行・あと # 回'],
+  resume:['再剪断 # 次就过关 · 按住继续','Hold to continue · # left','長押しで続行・あと # 回'],
   resuming:['继续按住，准备下一剪','Keep holding for the next cut','長押しのまま待とう'],
   more:['再剪断 # 次就过关','# more to clear','あと # 回でクリア'],
   aim2:['按住，左右滑动选线','Hold and slide left or right','長押しして左右にスライド'],
@@ -123,7 +123,7 @@ export function update(g:Game,now:number,input:'mouse'|'touch'|'key',muted:boole
   const choose=input==='key'?'arrows':input==='mouse'?
     (l.count===3?'chaseMouse':'pickMouse'):(l.count===3?'aim3':'aim2')
   const intro=el('#intro')
-  intro.hidden=l.n===1||!!r
+  intro.hidden=l.n===1||!!r||g.wins>0
   if(!intro.hidden&&intro.dataset.stage!==l.n+'-'+l.kind){
     intro.dataset.stage=l.n+'-'+l.kind
     const title=level(l.n).replace(/<\/?b>/g,'').replaceAll(' ','')
@@ -132,7 +132,7 @@ export function update(g:Game,now:number,input:'mouse'|'touch'|'key',muted:boole
   }
   const startTip=input==='key'?'tutorial':input
   const tip=fire?(l.count>1&&g.selected===-1?'select':'fire'):
-    !r?(l.count>1?choose:l.n===2?'fake':startTip):
+    !r?(g.wins>0&&g.down!==null?'resuming':l.count>1?choose:l.n===2?'fake':startTip):
     l.n===4&&g.selected<0?'distract':
     l.count===3?(input==='key'?'arrows':'switchFuse'):
     l.count===2?(g.selected<0?choose:'watch'):l.n===2?'fake':'wait'

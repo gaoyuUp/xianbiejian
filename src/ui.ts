@@ -24,7 +24,7 @@ const strings={
   title:['火线一剪','Fuse Flick','火花カット'],
   mouse:['按住左键，引线着火再松！','Hold until the fuse lights','左ボタン長押し、火がついたら離す'],
   touch:['长按屏幕，引线着火再松！','Hold until the fuse lights','画面を長押し、火がついたら離す'],
-  short:['要长按哦！','Hold a little longer!','もっと長く押して！'],
+  short:['按住不放哦！','Hold a little longer!','もっと長く押して！'],
   wait:['继续按住，等引线着火……','Wait for the fuse to burn…','導火線に火がつくまで待って…'],
   fire:['着火了，松手！','Release now!','今だ、離して！'],
   pickMouse:['按住左键左右滑，选择引线','Hold and drag to choose a fuse','左ボタン長押しで左右を選ぶ'],
@@ -63,12 +63,8 @@ const strings={
   loading:['加载失败，点击重试','Load failed. Tap to retry','読み込み失敗・再試行']
 }
 export const el=(selector:string)=>document.querySelector<HTMLElement>(selector)!
-export const lang=el('select') as HTMLSelectElement
-const codes=['zh','en','ja'],labels=['中文','English','日本語']
-const system=Math.max(0,codes.indexOf(navigator.language.slice(0,2)))
-let locale=system
-export const tr=(id:keyof typeof strings)=>strings[id][locale]
-const level=(n:number)=>['第 <b>'+n+'</b> 关','Lv. <b>'+n+'</b>','第 <b>'+n+'</b> 面'][locale]
+export const tr=(id:keyof typeof strings)=>strings[id][0]
+const level=(n:number)=>'第 <b>'+n+'</b> 关'
 el('#sound').innerHTML=sound
 el('#slider').innerHTML=aim
 el('#lives').innerHTML=heart.repeat(3)
@@ -85,25 +81,13 @@ function lesson(l:Level){
 }
 const knob=el('#knob')
 let previous=''
-export function language(value:string){
-  locale=value==='auto'?system:codes.indexOf(value)
-  document.documentElement.lang=codes[locale]
-  document.title=tr('title')
-  lang.setAttribute('aria-label',tr('lang'))
-  lang.replaceChildren(new Option(tr('auto')+' ('+labels[system]+')','auto'),...labels.map((l,i)=>new Option(l,codes[i])))
-  lang.value=value
-  el('#locale').textContent=labels[locale]
-  const parts=locale===1?['Fuse','Flick']:Array.from(tr('title'))
-  el('h1').classList.toggle('english',locale===1)
-  el('h1').innerHTML=parts.map((s,i)=>'<span style="animation-delay:'+i*.085+'s">'+s+'</span>').join('')
-  previous=''
-}
+el('h1').innerHTML=Array.from(tr('title')).map((s,i)=>'<span style="animation-delay:'+i*.085+'s">'+s+'</span>').join('')
 export function update(g:Game,now:number,input:'mouse'|'touch'|'key',muted:boolean,hint:string,aim:number){
   const {round:r,level:l,result}=g
   const elapsed=r?g.time(now)-r.ignite:-Infinity
   const fire=elapsed>=0&&!result
   const settled=g.failed&&now-g.ended>=g.blastDelay+1200
-  const demo=g.down===null&&l.count>1
+  const demo=!r&&l.count>1
   const highlight=demo?(aim<-.48?0:aim>.48?l.count-1:-1):g.selected
   const state=[highlight,settled,g.lateMs,g.resumeAt,g.retryAt,l.n,g.lives,g.score,g.selected,g.down,g.wins,result,g.over,fire,input,muted,hint,r?.seed].join()
   if(l.count>1&&!result)knob.style.transform='translateX('+(aim*33).toFixed(2)+'px)'
@@ -112,7 +96,7 @@ export function update(g:Game,now:number,input:'mouse'|'touch'|'key',muted:boole
   el('main').classList.toggle('finished',g.over)
   el('#summary').hidden=!g.over
   showTarget(g)
-  el('main').classList.toggle('active',g.down!==null&&!settled)
+  el('main').classList.toggle('active',!!r&&!settled)
   el('main').classList.toggle('settled',settled)
   el('main').classList.toggle('multi',l.count>1)
   el('main').classList.toggle('fire',fire)
@@ -121,7 +105,7 @@ export function update(g:Game,now:number,input:'mouse'|'touch'|'key',muted:boole
   el('#sound').setAttribute('aria-label',tr(muted?'unmute':'mute'))
   el('#level').innerHTML=level(l.n)
   el('#dots').innerHTML=Array.from({length:l.need},(_,i)=>'<i class="'+(i<g.wins?'done':'')+'"></i>').join('')
-  el('#time').innerHTML=r&&!settled?flame+(r.burn/1000).toFixed(2)+(locale===1?'s':'秒'):''
+  el('#time').innerHTML=r&&!settled?flame+(r.burn/1000).toFixed(2)+'秒':''
   el('#lives').classList.toggle('last',g.lives===1)
   Array.from(el('#lives').children).forEach((heart,i)=>heart.classList.toggle('lost',i>=g.lives))
   el('#score').textContent=g.score.toLocaleString('en-US')
@@ -139,16 +123,16 @@ export function update(g:Game,now:number,input:'mouse'|'touch'|'key',muted:boole
   const choose=input==='key'?'arrows':input==='mouse'?
     (l.count===3?'chaseMouse':'pickMouse'):(l.count===3?'aim3':'aim2')
   const intro=el('#intro')
-  intro.hidden=l.n===1||g.down!==null
-  if(!intro.hidden&&intro.dataset.stage!==locale+'-'+l.n+'-'+l.kind){
-    intro.dataset.stage=locale+'-'+l.n+'-'+l.kind
+  intro.hidden=l.n===1||!!r
+  if(!intro.hidden&&intro.dataset.stage!==l.n+'-'+l.kind){
+    intro.dataset.stage=l.n+'-'+l.kind
     const title=level(l.n).replace(/<\/?b>/g,'').replaceAll(' ','')
     el('#stageName').innerHTML=Array.from(title).map((ch,i)=>'<span style="animation-delay:'+i*.07+'s">'+ch+'</span>').join('')
     el('#lesson').textContent=tr(lesson(l))
   }
   const startTip=input==='key'?'tutorial':input
   const tip=fire?(l.count>1&&g.selected===-1?'select':'fire'):
-    g.down===null?(l.count>1?choose:l.n===2?'fake':startTip):
+    !r?(l.count>1?choose:l.n===2?'fake':startTip):
     l.n===4&&g.selected<0?'distract':
     l.count===3?(input==='key'?'arrows':'switchFuse'):
     l.count===2?(g.selected<0?choose:'watch'):l.n===2?'fake':'wait'
@@ -163,7 +147,7 @@ export function update(g:Game,now:number,input:'mouse'|'touch'|'key',muted:boole
     const text=elapsed<140?'lucky':left<(l.count===1?110:130)?'close':elapsed<200?'quick':'cut'
     const label=won?(g.cleared?l.kind==='boss'?'boss':'clear':text):g.lateMs?'late':result
     const title=tr(g.chaseCut?(left<130?'close':'steady'):label)
-    message.classList.toggle('long',locale===1||title.length>4)
+    message.classList.toggle('long',title.length>4)
     if(el('#feedback').textContent!==title)
       el('#feedback').innerHTML=Array.from(title).map((ch,i)=>'<span style="animation-delay:'+i*.065+'s">'+ch+'</span>').join('')
     const details=el('#details')

@@ -67,7 +67,16 @@ export class Sound {
       }
     }
     switch(key){
-      case 'press': sound(0,5000,.018,.6);sound(310,540,.07,.22);break
+      case 'press':
+        metal(1980,.09,.09)
+        sound(0,3600,.05,.3,0,.012,'bandpass',1.4,1900)
+        break
+      case 'short':
+        metal(1480,.07,.1)
+        sound(0,2700,.028,.42,0,.002,'bandpass',1.4)
+        sound(210,120,.08,.3,.045,.001)
+        metal(980,.09,.07,.05)
+        break
       case 'slide': sound(0,2600,.115,.26);sound(460,960,.112,.16);sound(1250,860,.058,.12,.074);break
       case 'step': sound(230,94,.075,.16);sound(0,850,.063,.18);break
       case 'hiss': sound(0,3900,.72,.24);sound(0,2400,.53,.21,.23);break
@@ -85,9 +94,19 @@ export class Sound {
       case 'flame':sound(0,900,.22,.7,0,.03,'lowpass',.8,380);break
       case 'ignite':sound(0,5200,.09,.75,0,.002,'highpass',.5,1800);sound(420,130,.07,.32,0,.001);break
       case 'out':sound(0,6800,.49,.28);break
-      case 'snip': case 'empty':
+      case 'snip':
         sound(0,6100,.045,.84);sound(0,3600,.03,.72,.035)
-        sound(key==='snip'?2850:1740,1550,.19,.21,.036);sound(200,72,.1,.31);break
+        sound(2850,1550,.19,.21,.036);sound(200,72,.1,.31);break
+      case 'empty':
+        sound(0,7800,.045,1.3,0,.004,'bandpass',1.6,2400)
+        sound(0,3000,.03,1.3,.036,.002,'highpass',.7)
+        metal(2140,.4,.34,.036)
+        sound(260,90,.07,.35,.036,.001)
+        for(const delay of [.096,.261,.427]){
+          metal(1320,.08,.22,delay)
+          sound(0,2300,.03,.6,delay,.002,'bandpass',2)
+        }
+        break
       case 'fail': sound(0,3800,.077,.6);sound(0,1850,.09,.58,.083);sound(340,90,.42,.37,.11);break
       case 'boom':
         sound(0,2900,.15,.85);sound(0,540,.92,1.15);sound(136,29,.78,.92)

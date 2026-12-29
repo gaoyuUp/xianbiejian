@@ -3,22 +3,20 @@ import {Sound} from './audio.ts'
 import {setup} from './scene.ts'
 import {share} from './results.ts'
 import {load,required,library} from './models.ts'
-import {el,lang,language,tr,update} from './ui.ts'
+import {el,tr,update} from './ui.ts'
 
+document.documentElement.classList.toggle('wechat',/MicroMessenger/i.test(navigator.userAgent))
 let game=new Game()
 const sound=new Sound()
 const canvas=el('canvas') as HTMLCanvasElement
 const key='snip-on-spark'
-let setting='auto'
 try{
   const data=JSON.parse(localStorage.getItem(key)||'{}')
   game.records={...defaults,...data.records}
   sound.muted=!!data.muted
-  if(['zh','en','ja'].includes(data.language))setting=data.language
 }catch{}
-language(setting)
 function save(){
-  try{localStorage.setItem(key,JSON.stringify({records:game.records,muted:sound.muted,language:lang.value}))}catch{}
+  try{localStorage.setItem(key,JSON.stringify({records:game.records,muted:sound.muted}))}catch{}
 }
 let input:'mouse'|'touch'|'key'=matchMedia('(pointer: coarse)').matches?'touch':'mouse'
 let owner:number|string|null=null,notice:'short'|'retry'='short',until=0
@@ -45,7 +43,14 @@ function release(id:number|string,time:number){
   owner=null
   const now=clock(time)
   const result=game.release(now)
-  if(result==='short'){notice='short';until=now+850}
+  if(result==='short'){
+    notice='short'
+    until=now+1000
+    sound.play('short')
+    if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
+      el('#tip').animate([{transform:'translateY(0)'},{transform:'translateY(-8px) scale(1.06)'},{transform:'translateY(1px)'},{transform:'translateY(-3px)'},{transform:'translateY(0)'}],{duration:400,easing:'ease-out'})
+    }
+  }
   if(result)save()
 }
 function cancel(){
@@ -71,7 +76,7 @@ function listen(){
   window.onblur=cancel
   document.onvisibilitychange=()=>{if(document.hidden)cancel()}
   window.onkeydown=e=>{
-    if(game.over||e.target instanceof HTMLSelectElement||e.target instanceof HTMLButtonElement)return
+    if(game.over||e.target instanceof HTMLButtonElement)return
     if(e.code==='Enter'||e.code==='Space'){
       e.preventDefault()
       if(!e.repeat&&owner===null){input='key';press(e.code,innerWidth/2,e.timeStamp)}
@@ -84,7 +89,6 @@ function listen(){
     }
   }
   window.onkeyup=e=>release(e.code,e.timeStamp)
-  lang.onchange=()=>{void sound.unlock();language(lang.value);save();lang.blur()}
   el('#sound').onclick=()=>{
     sound.muted=!sound.muted
     void sound.unlock()

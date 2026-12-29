@@ -100,6 +100,7 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
   const spring=new ScissorMotion()
   const center=vec()
   const cutPositions=[0,0,0]
+  const cutDepth=[0,0,0]
   let last=performance.now(),slow=0,zoom=1,framing=0,lastBeat=0,oldSelection=-1
   let lastRound:Round|null=null,previous=-Infinity,previousEnd=-Infinity
   let lastEntry:Game['entry']=null,previousAge=-Infinity
@@ -185,9 +186,11 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
     const t=g.time(now),end=g.result?Math.max(0,now-g.ended):-Infinity
     if(r!==lastRound){lastRound=r;previous=-Infinity;previousEnd=-Infinity}
     const won=g.result==='cut',early=g.result==='early'
-    const blastTime=end-g.blastDelay
+    // Show the last ember at the cap before the flash, without extending the input window.
+    const explodeAt=g.blastDelay+90
+    const blastTime=end-explodeAt
     const boom=blastTime>=0
-    const elapsed=r?(g.failed?r.burn+blastTime:t-r.ignite):-Infinity
+    const elapsed=r?(g.failed?r.burn+end-g.blastDelay:t-r.ignite):-Infinity
     const burning=elapsed>=0&&!boom&&!won
     const flash=boom?1-clamp(blastTime/310):0
     const kick=boom?Math.sin(Math.PI*clamp(blastTime/670)):0
@@ -227,7 +230,8 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
     const width=height*camera.aspect
     const {scale,step}=formation(n,width)
     const xAt=(slot:number)=>(slot-(n-1)/2)*step
-    const goal=burning?(n===1?1.06:1.035):won?1.04+.045*pose:1
+    const push=r&&!g.result?smooth(t/r.ignite):0
+    const goal=burning?(n===1?1.06:1.035):won?1.04+.045*pose:1+push*(n===1?.038:.025)
     zoom+=(goal-zoom)*(1-Math.exp(-dt*10))
     const shake=(flash*.19+bright*.045)*motion
     camera.position.set(sway*.11+shake*Math.sin(now),6+shake*Math.cos(now),height/2/Math.tan(Math.PI*25/360))
@@ -242,7 +246,7 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
     const top=(n===3?6.14:n===2?6.28:6.65)+.045*sway-headroom
     const bladeSize=n===1?.91:Math.min(n===3?.633:.72,width/(n===3?8.35:7.2))
     // Clear the cap even with both handles pointing straight down.
-    const cutY=n===1?3.02:n===2?2.77:1.61*scale+2.12*bladeSize+.18
+    const cutY=n===1?3.02:n===2?2.77:1.61*scale+2.12*bladeSize+.30
     const moveTime=g.motionTime(now)
     const movingTarget=r?position(r.moves,r.target,moveTime):null
     const targetSlot=movingTarget?.slot??0
@@ -256,11 +260,11 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
         if(at(m.at+m.duration))sound.play('land')
       }
       if(at(r.ignite)||early&&after(g.blastDelay-r.burn))sound.play('ignite')
-      if(after(g.blastDelay))sound.play('boom')
-      if(after(g.blastDelay+390))sound.play('hiss')
+      if(after(explodeAt))sound.play('boom')
+      if(after(explodeAt+390))sound.play('hiss')
       if(after(0)){
-        if(!boom&&g.result!=='none')sound.play(won?'snip':'empty')
-        if(!won)sound.play('fail')
+        if(!boom&&g.result!=='none')sound.play(early?'empty':'snip')
+        if(!won&&!early)sound.play('fail')
       }
       if(won&&after(55)){
         sound.play(g.cleared?l.kind==='boss'?'boss':'clear':'win')
@@ -281,7 +285,7 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
     const cueTime=r?t:now
     const cues=r?r.actions:idle?[idle]:[]
     const fade=r?1:g.down===null?1:1-smooth((now-g.down)/275)
-    const cueAt=(ms:number)=>r?at(ms):g.down===null&&previousIdle<ms&&now>=ms&&now-ms<180
+    const cueAt=(ms:number)=>r?!g.result&&at(ms):g.down===null&&previousIdle<ms&&now>=ms&&now-ms<180
     let gaze=0,attention=-1
     lights.forEach(({model,lid,fire,aura,wheel,fuel,liquid},i)=>{
       model.visible=i<l.lights
@@ -356,7 +360,13 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
       }
       if(early&&r&&i===r.actions.at(-1)!.id){
         const dir=targetSlot>mid?-1:1
-        const reach=smooth((end-365)/475)*(1-smooth((end-970)/310))
+        const beat=end<261?96:end<427?261:427
+        const knock=Math.sin(Math.PI*clamp((end-beat)/112))*motion
+        spin+=knock
+        angle+=dir*.105*knock
+        y+=.115*knock
+        open-=.38*knock
+        const reach=smooth((end-468)/400)*(1-smooth((end-970)/310))
         x=T.MathUtils.lerp(x,xAt(targetSlot)+dir*.17,reach)
         y=T.MathUtils.lerp(y,top-.34*lampScale,reach)
         angle+=dir*reach*.47
@@ -492,13 +502,14 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
       uniform.bend.value=bend
       const split=clamp((cutY-cap.y+flight)/length)
       const burn=target&&r&&elapsed>=0?clamp(elapsed/r.burn):0
-      const front=1-burn*(1-split)
+      const front=1-burn
       uniform.front.value=burn&&!detached?front:1.2
       const tip=detached?split*(1-.49*pose):fresh||regrow?T.MathUtils.lerp(fresh?.115:split,1,growth):1
       uniform.tip.value=tip
       fibers.visible=(!burn||detached)&&!(target&&boom)
       const ropeX=(h:number)=>cap.x+mesh.scale.x*(bend*h+bow*Math.sin(Math.PI*h)+.045*Math.sin(7*h)+ripple*h/Math.max(.1,tip)*Math.sin(uniform.phase.value-8*h/Math.max(.1,tip)))
       cutPositions[id]=ropeX(split)
+      cutDepth[id]=cap.z
       fibers.position.set(ropeX(tip),cap.y+tip*length,cap.z)
       fibers.scale.x=mesh.scale.x
       if(cut&&after(42)){
@@ -509,7 +520,7 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
       }
       if(target&&boom){
         center.set(x,1.13*size,z)
-        if(after(g.blastDelay)){
+        if(after(explodeAt)){
           fx.burst(center,'debris',57)
           fx.burst(center,'smoke',18)
           fx.burst(center,'spark',72)
@@ -517,7 +528,7 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
         if(blastTime<5100&&Math.random()<dt*6)fx.burst(vec(x,2*size,z),'smoke',1)
         mesh.visible=false
       }
-      if(!target||elapsed<0||burn>=1||detached)continue
+      if(!target||elapsed<0||boom||detached)continue
       const h=front
       const p=vec(ropeX(h),cap.y+h*length,cap.z+.19)
       halo.visible=spark.visible=true
@@ -575,25 +586,36 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
     const wiggle=play*(n===1?1:.52)*(.11*Math.sin(3.7*demoTime)+.052*Math.sin(6.8*demoTime))
     const twitch=motion*force*clamp(1-(now-startle)/370)*Math.sin((now-startle)*.042)
     const rotation=tilt+wiggle+.08*twitch+(n===1?-.045:0)+.025*sway+motion*(kick*.61-(n===3?.003:.013)*speed)+charred*.24
-    const aimedX=n===2?aim*step*.5*.76:xAt(mid+aim*mid)+(n===1?play*.145*Math.sin(demoTime*2.7):0)
+    // Fit the open jaws to the same curved 3D point used to sever the strand.
+    // Between slots, keep following the drag instead of snapping to a passing actor.
+    const slot=mid+aim*mid
+    let aimedX=xAt(slot),aimedZ=0
+    for(let id=0;id<n;id++){
+      const here=position(r?.moves??[],id,moveTime).slot
+      const weight=smooth(1-Math.abs(here-slot)*2)
+      aimedX+=weight*(cutPositions[id]-xAt(here))
+      aimedZ+=weight*cutDepth[id]
+    }
     const actual=g.cutId>=0?T.MathUtils.lerp(aimedX,cutPositions[g.cutId],align):aimedX
+    const depth=g.cutId>=0?T.MathUtils.lerp(aimedZ,cutDepth[g.cutId],align):aimedZ
     const retreat=early?smooth(end/125)*(1-smooth((blastTime+100)/660)):0
-    const pivot=bladeScale*((n===3?.52:n===2?.58:.64)+retreat*(n===1?1.37:.38))
+    const pivot=bladeScale*((n===3?.78:n===2?.76:.72)+(n===1?play*.108*Math.sin(demoTime*2.7):0)+retreat*(n===1?1.15:.38))
     // Turn the outside handle away from the camera as the cut zooms in.
     const margin=width*.445/camera.zoom-Math.abs(actual)
     const fit=Math.acos(clamp(margin/(pivot+1.82*bladeScale)))
-    const yaw=n===2?aim*Math.max(fit,clamp((6-width)*.36))+.38*play*travel:.12*aim
+    const yaw=n===2?aim*Math.max(fit,clamp((6-width)*.36))+.38*play*travel:0
     // Keep the open handles in front of both caps, just above the pupils.
     const front=n===2?centerPose:0
     const startleLift=motion*force*clamp(1-(now-startle)/270)
-    const y=cutY-.15*pose+(n===3?.31*startleLift:0)+front*(.47+.45*startleLift)+.025*sway+play*(.063*Math.sin(3*demoTime)+(n===1?.13:0))+.05*twitch
-    scissors.model.position.set(actual-Math.cos(tilt)*pivot*Math.cos(yaw),
-      y-Math.sin(tilt)*pivot+motion*((n===2?.28:.16)*travel+kick*1.52),
-      .12+front*1.4+.28*travel+(n===3?.25*centerPose+.88*pose:0))
+    const y=cutY-.15*pose+(n===3?.31*startleLift:0)+front*(.66+.45*startleLift)
+      +(.025*sway+play*(.063*Math.sin(3*demoTime)+(n===1?.13:0))+.05*twitch)*(1-align)
+    scissors.model.position.set(actual-Math.cos(rotation)*pivot*Math.cos(yaw),
+      y-Math.sin(rotation)*pivot+motion*((n===2?.28:.16)*travel+kick*1.52),
+      depth+Math.cos(rotation)*pivot*Math.sin(yaw)+front*1.45+.28*travel+.2*pose)
     scissors.model.rotation.set(0,yaw,rotation)
     const reveal=dropping&&motion?smooth((age-340)/350):1
     scissors.model.scale.setScalar(bladeScale*(1+motion*.045*travel+.06*front)*reveal*(1-exit)*(1-retryFade))
-    blades.rotation.x=n===3?-.42:T.MathUtils.lerp(restPitch,-.25,front)
+    blades.rotation.x=n===3?-.77:T.MathUtils.lerp(n===2?-.73:restPitch,-.25,front)
     const close=g.result&&(g.result!=='held'||g.lateMs>0)&&g.result!=='none'?smooth(end/42):0
     const flutter=play*(.066*Math.sin(4.3*demoTime)-.135*Math.pow(Math.max(0,Math.sin(2.7*demoTime)),8))
     const spread=.39+flutter+.08*twitch+.023*sway+.05*travel+(burning?.045+.018*Math.sin(now*.06):0)

@@ -120,12 +120,25 @@ export class Sound {
       case 'crab':sound(0,4100,.08,.64);sound(0,3600,.08,.64,.1);break
       case 'toast':sound(250,990,.24,.24);break
       case 'over': sound(450,350,.32,.24);sound(300,140,.51,.33,.23);break
-      case 'win': case 'clear': case 'boss':
+      case 'win': case 'clear': case 'boss': {
+        // Dry, crisp applause: short band-passed claps in overlapping streams.
+        const between=(min:number,max:number)=>min+Math.random()*(max-min)
+        const rounds=key==='boss'?11:9
+        for(let stream=0;stream<6;stream++){
+          let at=.22+stream*.045
+          const pitch=between(950,1750),gap=between(.125,.165)
+          for(let hit=0;hit<rounds;hit++){
+            sound(0,pitch*between(.92,1.08),.028,(.82-hit*.07)*between(.72,1),at,.0015,'bandpass',1.5)
+            at+=gap*between(.9,1.12)
+          }
+        }
         for(let i=0;i<(key==='win'?2:key==='clear'?3:5);i++){
           const hz=[523,659,784,1047,1319][i]
-          sound(hz,hz,.31,.25,.1+i*.075)
-          sound(0,6800,.11,.14,.3+i*.085)
+          sound(hz,hz,.31,.17,.1+i*.075)
+          sound(0,6800,.11,.09,.3+i*.085)
         }
+        break
+      }
     }
   }
 }

@@ -1,12 +1,13 @@
 import * as T from 'three'
 import {library,load,first} from './models.ts'
-import {arrival,demoAim,face,formation,missPose,cheerPose,shudder,ScissorMotion,pairDeparture,trioImpact} from './actors.ts'
+import {arrival,demoAim,face,idleHands,formation,missPose,cheerPose,shudder,ScissorMotion,departure,arrivalTime} from './actors.ts'
 import {stage} from './stage.ts'
 import {Effects,flame,explosion,fuelWindow,fuseSpark} from './effects.ts'
 import {rope} from './rope.ts'
 import {FuelMotion,gesture,idleCue,pairYaw} from './lighter.ts'
 import {capPauseMs,clamp,fuseHeight,fuseTailMs,position,smooth,type Round,type Action} from './levels.ts'
 import {settleMs,type Game} from './game.ts'
+import {goal as challengeGoal} from './results.ts'
 import type {Sound} from './audio.ts'
 
 const vec=(x=0,y=0,z=0)=>new T.Vector3(x,y,z)
@@ -55,8 +56,8 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
   }
   const ropes=[makeRope('fuse')]
   const departing:ReturnType<typeof ropes[number]['copyStanding']>[]=[]
-  function rememberPair(){
-    for(let i=0;i<2;i++){
+  function rememberCast(count:number){
+    for(let i=0;i<count;i++){
       const rope=ropes[i]
       if(!departing[i]){
         departing[i]=rope.copyStanding()
@@ -66,6 +67,7 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
       for(const key of Object.keys(rope.uniform) as (keyof typeof rope.uniform)[]){
         out.uniform[key].value=rope.uniform[key].value
       }
+      out.start.copy(bombs[(count===3?2:0)+i].model.position)
       out.mesh.scale.copy(rope.mesh.scale)
       out.fibers.scale.copy(rope.fibers.scale)
       out.offset.copy(rope.fibers.position).sub(rope.mesh.position)
@@ -101,12 +103,13 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
   const lights=[makeLight('lighter')]
   function prepare(g:Game){
     const l=g.level
-    if(g.over||l.count===3)bombs[4]??=makeBomb('bomb-purple')
-    if(l.count===3){
+    if(g.over||l.count===3){
+      bombs[4]??=makeBomb('bomb-purple')
       bombs[2]??=makeBomb('bomb-red')
       bombs[3]??=makeBomb('bomb-blue')
-      ropes[2]??=makeRope('fuse-purple')
     }
+    if(g.over)return
+    if(l.count===3)ropes[2]??=makeRope('fuse-purple')
     if(l.count>=2)ropes[1]??=makeRope('fuse-blue')
     if(l.lights>=2)lights[1]??=makeLight('lighter-pink')
     if(l.lights===3)lights[2]??=makeLight('lighter-sky')
@@ -137,13 +140,14 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
   const lampX=[0,0,0]
   let startle=-10000,force=0,source=0,focusX=0
   // Use the live models for both the result screen and the 4:5 score card.
-  let overSince=0
+  let overSince=0,record=false
   function lineup(time:number,poster=false){
     const sec=reduced.matches?1:time/1000
-    const size=Math.min(1.13,camera.aspect*1.68)
-    const compact=!poster&&viewport.height<480
+    const compact=viewport.height<540
+    const inset=poster?0:viewport.bottom
+    const size=(record?Math.min(1.34,camera.aspect*1.86):Math.min(1.1,camera.aspect*1.68))*(1-inset)
     camera.position.set(0,6,5/Math.tan(Math.PI*25/360))
-    camera.lookAt(0,poster?3.48:compact?3.18:3.72,0)
+    camera.lookAt(0,poster?3.48:(compact?3.06:camera.aspect<.52?3.08:3.28)-inset*8,0)
     camera.zoom=1
     camera.updateProjectionMatrix()
     dim.value=.84
@@ -157,21 +161,30 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
     bombs.forEach(b=>b.model.visible=b.shadow.visible=false)
     fx.mesh.visible=fx.sparks.visible=false
     fx.smoke.forEach(s=>s.visible=false)
-    for(const [i,index] of [0,4,1].entries()){
+    const order=record?[4,2,3]:[0,4,1]
+    for(const [i,index] of order.entries()){
       const {model,body,animate,shadow}=bombs[index]
       model.visible=shadow.visible=true
       const middle=i===1
-      const x=(i-1)*size*1.84+(middle?.22*Math.sin(sec*2.6):0)
-      const z=middle?-1.06:.2
-      const bounce=arrival(sec*1000-310-75*i)
-      const drop=poster?0:bounce.drop*3+bounce.bounce
-      const squash=poster?0:bounce.squash
-      const s=size*(middle?1.35:1)
+      const x=record?(i-1)*size*1.61:(i-1)*size*1.84+(middle?.22*Math.sin(sec*2.6):0)
+      const z=record?(middle?.3:0):middle?-1.06:.2
+      const moving=!poster&&!reduced.matches
+      const bounce=arrival(time-310-75*i)
+      const beat=clamp(((time-920-i*140)%2450)/395)
+      const jump=record&&moving?1.34*beat*(1-beat):0
+      const drop=moving?bounce.drop*3+bounce.bounce+jump:0
+      const squash=moving?bounce.squash:0
+      const s=size*(record?(middle?1.04:1):(middle?1.35:1))
       model.scale.set(s*(1+squash),s*(1-squash),s)
       model.position.set(x,drop,z)
       const gaze=Math.sin(sec*2.3+i*1.4)
-      body.rotation.set(-.07,.12*gaze,(i-1)*.13+.095*Math.sin(sec*2+i))
-      animate(sec,i===1?2:0,gaze,0,middle?.24:i===0?.94:.56,0,0,0,!middle,i===2?.34:0)
+      if(record){
+        body.rotation.set(-.06,.05*gaze,.06*Math.sin(sec*3+i*2)+(i-1)*jump*.27)
+        animate(sec,index-2,gaze*.35,0,0,1,0,0,false,0,1,false,0,false,1)
+      }else{
+        body.rotation.set(-.07,.12*gaze,(i-1)*.13+.095*Math.sin(sec*2+i))
+        animate(sec,i===1?2:0,gaze,0,middle?.24:i===0?.94:.56,0,0,0,!middle,i===2?.34:0)
+      }
       shadow.position.set(x,.008,z)
       shadow.scale.setScalar(size*1.1)
       shadow.material.opacity=.8/(1+drop)
@@ -197,7 +210,7 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
   function render(g:Game,now:number,warmup=false){
     prepare(g)
     if(g.over){
-      if(!overSince)overSince=now
+      if(!overSince){overSince=now;record=g.celebrates(challengeGoal)}
       lineup(now-overSince)
       return 0
     }
@@ -214,6 +227,7 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
     const t=g.time(now),end=g.result?Math.max(0,now-g.ended):-Infinity
     if(r!==lastRound){lastRound=r;previous=-Infinity;previousEnd=-Infinity;contact=false}
     const won=g.result==='cut',early=g.result==='early'
+    const pairEmpty=n===2&&(early||g.result==='none')
     const explodeAt=g.explodeAt
     const blastTime=end-explodeAt
     const boom=contact&&blastTime>=0
@@ -239,7 +253,7 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
     const demoTime=(now-idleSince)/1000
     const idleMix=g.down===null?1:1-smooth((now-g.down)/225)
     const play=still?0:idleMix
-    const manualAim=n===3?g.aimAt(now):n===2&&g.selected>=0?g.selected*2-1:0
+    const manualAim=n===3?g.aimAt(now):n===2&&g.selected>=0?g.selected*2-1:pairEmpty?-smooth(end/125):0
     const aimTarget=waiting&&!still?demoAim(n,demoTime):manualAim
     const align=g.cutId<0?0:smooth(snipAge/42)
     const aim=T.MathUtils.lerp(spring.update(aimTarget,dt,n===3?40:30),aimTarget,align)
@@ -248,9 +262,9 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
     const motion=still?0:1
     const retryFade=g.retryAt===null?0:smooth((now-g.retryAt-100)/200)*motion
     const entry=g.entry
-    const fromPair=n===3&&entry?.changed&&entry.keep===0
+    const outgoing=still?0:entry?.outgoing??0
     if(entry!==lastEntry){
-      if(fromPair&&!still)rememberPair()
+      if(outgoing)rememberCast(outgoing)
       lastEntry=entry
       previousAge=-Infinity
     }
@@ -314,7 +328,7 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
       if(at(r.ignite)||early&&after(g.blastDelay-r.burn))sound.play('ignite')
       if(boom&&after(explodeAt))sound.play('boom')
       if(after(explodeAt+390))sound.play('hiss')
-      if(after(snipDelay)&&!boom&&g.result!=='none')sound.play(early?'empty':'snip')
+      if(after(snipDelay)&&!boom)sound.play(early||pairEmpty?'empty':'snip')
       if(after(0)&&!won&&!early)sound.play('fail')
       if(won&&after(55)){
         sound.play(g.cleared?l.kind==='boss'?'boss':'clear':'win')
@@ -391,7 +405,7 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
           if(!real){startle=now;force=m.shock;source=a.slot}
           strike=a.type!=='lean'
           if(strike)sound.play(real||a.type==='tease'?'strike':'dud')
-          if(!r&&!still&&a.type==='tease')g.scareSwap(now)
+          if(!r&&!still)g.scareSwap(now)
         }
         if(real||a.type==='tease'){
           if(cueAt(leadAt-(a.pause?91:89)))sound.play('flame')
@@ -439,7 +453,7 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
         if(after(805)){sound.play('strike');sound.play('flame');strike=true}
       }
       if(won)open*=1-smooth((end-310)/310)*(1-settling)
-      if(entry?.changed||dropping)y+=motion*(entry?.keep===n?2.6:5)*(1-smooth((age-(fromPair?235:75))/460))
+      if(entry?.changed||dropping)y+=motion*(entry?.keep===n?2.6:5)*(1-smooth((age-(outgoing?235:75))/460))
       if(g.cleared&&!g.replaceCast)y+=motion*2.6*smooth((end-g.cutDuration+340)/340)
       if(chase)y+=motion*5.6*smooth(end/300)*(1-smooth((end-g.settleAt)/455))
       y+=exit*6
@@ -511,16 +525,17 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
     bombs.forEach(b=>b.model.visible=b.shadow.visible=false)
     for(const {mesh,fibers} of ropes)mesh.visible=fibers.visible=false
     for(const [i,out] of departing.entries()){
-      const lift=fromPair&&!still?pairDeparture(age,i):1
+      const lift=i<outgoing?departure(age,i):1
       out.mesh.visible=out.fibers.visible=lift<1
       if(lift>=1)continue
-      const {model,body,animate,shadow}=bombs[i]
-      const side=i===0?-1:1
+      const trio=outgoing===3
+      const {model,body,animate,shadow}=bombs[(trio?2:0)+i]
+      const side=Math.abs(out.start.x)<.5?0:Math.sign(out.start.x)
       const forward=smooth(lift*2)
       model.visible=shadow.visible=true
-      model.position.set(side*model.scale.x*(1.06+.28*lift),height*lift,standingZ+3.1*forward)
-      body.rotation.set(-.05-.14*forward,-side*.07,side*(.19+.38*lift))
-      animate(sec,i,-side,0,0,.85,0,0,true)
+      model.position.set(out.start.x+side*(trio?-.12:.28)*lift,height*lift,out.start.z+(trio?1.6:3.1)*forward)
+      body.rotation.set(-.05-.14*forward,-side*.07,side*((trio?0:.19)+.38*lift))
+      animate(sec,i,-side,0,0,.85,0,0,!trio,0,trio?1:0,false,0,false,forward)
       const cap=body.localToWorld(vec(0,1.09,0))
       out.mesh.position.copy(cap)
       out.mesh.rotation.z=side*.38*lift
@@ -553,12 +568,12 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
       const bounce=trioWin?joy*Math.abs(Math.sin((end-id*40)*.009))*(1-pose)*(1-smooth((end-510)/425)):0
       const fresh=entry&&id>=entry.keep
       const regrow=entry?.regrow===id
-      const impact=fromPair?trioImpact(id):470+id*82
+      const impact=outgoing?arrivalTime(id):470+id*82
       const since=age-impact
       const land=arrival(fresh?since:1000)
       const descent=fresh?motion*land.drop:0
-      const landing=fresh?motion*land.squash*(fromPair?.52:1):0
-      const flight=descent*height*.95+(n===2?0:exit)*(height+1.5)-retryFade*2.8
+      const landing=fresh?motion*land.squash*(outgoing?.52:1):0
+      const flight=descent*height*.95-retryFade*2.8
       const jump=flight+leap+(fresh?motion*land.bounce:0)+.23*flinch+
         motion*(stepLift+.31*bounce+.13*Math.max(0,depth))
       if(fresh&&passed(impact)){
@@ -644,7 +659,9 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
       // The trio waits more anxiously, each color with its own nervous rhythm.
       const calm=r ? .31+.09*sway : 0
       const worryColor=color===0 ? .1 : color===2 ? .05 : 0
-      const idlePanic=n===3 ? .42+.11*sway+.07*Math.sin(sec*1.27+color*2.1)+worryColor : calm
+      const hands=n===3&&play>0&&!r?idleHands(sec,color,force*smooth(lag/95)*(1-smooth((lag-245)/340))):undefined
+      const raised=hands?(hands.left+hands.right)*.5:0
+      const idlePanic=n===3?.24+.4*raised+.065*sway+worryColor:calm
       const watchFire=n<3&&burning?smooth(elapsed/110):0
       let panic=0
       if(n<3){
@@ -724,9 +741,9 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
       const glanceBlink=idleTrio&&trioGlancePair&&trioGlancePair.includes(seat)
         ? Math.max(0,Math.sin(Math.PI*clamp((now-trioGlanceStart)/150))) : 0
       const idleBlink=Math.max(glanceBlink,idleTrio&&blinkPhase<.14 ? Math.sin(Math.PI*blinkPhase/.14) : 0)
-      const idleGasp=idleTrio ? (reaction>.35||attention>.5) : undefined
+      const idleGasp=idleTrio ? (reaction>.35||raised>.84||attention>.65) : undefined
       const openMouth=idleTrio?idleGasp:trioFail?actGasp:undefined
-      animate(sec,color,look,run,panic,joy,target?charred:0,selected,n===2,Math.min(1,flinch*1.65+idleBlink+cowerBlink+(cheer?.blink??0)),celebrate,cut,glanceUp,openMouth,handsUp,handsHead,Math.abs(shiver),fright,dazed,miss)
+      animate(sec,color,look,run,panic,joy,target?charred:0,selected,n===2,Math.min(1,flinch*1.65+idleBlink+cowerBlink+(cheer?.blink??0)),celebrate,cut,glanceUp,openMouth,hands?play:handsUp,handsHead,Math.abs(shiver),fright,dazed,miss,hands)
       shadow.position.set(model.position.x,.008,model.position.z)
       shadow.scale.setScalar(scale*(1-.63*clamp(flight/5))+.15*Math.min(1,jump))
       shadow.material.opacity=(.9-.64*clamp(jump/2))*(1-retryFade)
@@ -737,7 +754,7 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
       mesh.scale.set(n===1?1:n===2?.96:.91,length,1)
       const detached=cut&&snipAge>=42
       const extending=regrowth>0&&(g.waitingForHold?cut:regrow)
-      const growth=extending?regrowth:fresh&&!fromPair?smooth((since+95)/460):regrow?smooth((age-60)/510):1
+      const growth=extending?regrowth:fresh&&!outgoing?smooth((since+95)/460):regrow?smooth((age-60)/510):1
       const rebound=motion*Math.sin(Math.PI*growth)
       const ripple=motion*reaction*(n===3?.10:n===2?.32:.185)+.32*rebound+.38*Math.abs(landing)
       uniform.ripple.value=ripple
@@ -860,8 +877,8 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
     }
     const actual=g.cutId>=0?T.MathUtils.lerp(aimedX,cutPositions[g.cutId],align):aimedX
     const depth=g.cutId>=0?T.MathUtils.lerp(aimedZ,cutDepth[g.cutId],align):aimedZ
-    const retreat=early?smooth(end/125)*(1-smooth((blastTime+100)/660)):0
-    const pivot=bladeScale*((n===3?.78:n===2?.76:.72)+(n===1?play*.108*Math.sin(demoTime*2.7):0)+retreat*(n===1?1.15:.38))
+    const retreat=early&&n===1||pairEmpty?smooth(end/125)*(1-smooth((blastTime+100)/660)):0
+    const pivot=bladeScale*((n===3?.78:n===2?.76:.72)+(n===1?play*.108*Math.sin(demoTime*2.7):0)+retreat*1.15)
     // Turn the outside handle away from the camera as the cut zooms in.
     const margin=width*.445/zoom-Math.abs(actual)
     const fit=Math.acos(clamp(margin/(pivot+1.82*bladeScale)))
@@ -873,18 +890,29 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
     const cheerLift=blackWin?.76*smooth((end-42)/200)*(1-settling):0
     const y=cutY+missLift+cheerLift-.15*pose+(n===3&&!burning?.31*startleLift:0)+front*(.66+.45*startleLift)
       +(.025*sway+play*(.063*Math.sin(3*demoTime)+(n===1?.13:0))+.05*twitch)*(1-align)*(burning?0:1)
-    scissors.model.position.set(actual-Math.cos(rotation)*pivot*Math.cos(yaw),
+    scissors.model.position.set(actual-Math.cos(rotation)*pivot*Math.cos(yaw)+(pairEmpty?.24*aim*retreat:0),
       y-Math.sin(rotation)*pivot+motion*((n===2?.28:.16)*travel+kick*1.52),
       depth+Math.cos(rotation)*pivot*Math.sin(yaw)+front*1.45+.28*travel+.2*pose)
-    scissors.model.rotation.set(0,yaw,rotation)
+    // Pull clear of every strand before closing on an early release.
+    const empty=early&&n===3
+    const pull=empty?smooth(end/80):0
+    if(empty){
+      const gap=(g.selected===0?-.5:.5)*step
+      const p=scissors.model.position
+      p.x=T.MathUtils.lerp(p.x,gap,pull)
+      p.y=T.MathUtils.lerp(p.y,cutY+.24+kick,pull)
+      p.z+=1.3*pull
+    }
+    scissors.model.rotation.set(0,yaw*(1-pull),T.MathUtils.lerp(rotation,Math.PI/2+.045*sway,pull))
     const reveal=dropping&&motion?smooth((age-340)/350):1
     scissors.model.scale.setScalar(bladeScale*(1+motion*.045*travel+.06*front)*reveal*(1-exit)*(1-retryFade))
     blades.rotation.x=n===3?-.77:T.MathUtils.lerp(n===2?-.73:restPitch,-.25,front)
-    const close=g.result&&g.result!=='none'?smooth(snipAge/42)*(1-settling):0
+    const closing=snipAge-(empty?55:0)
+    const close=g.result?smooth(closing/42)*(1-settling):0
     const releaseBlades=trioWin&&!chase?smooth((end-130)/260)*(1-settling):0
     const flutter=play*(.066*Math.sin(4.3*demoTime)-.135*Math.pow(Math.max(0,Math.sin(2.7*demoTime)),8))
     const spread=.39+flutter+.08*twitch+.023*sway+.05*travel+(burning?.045+.018*Math.sin(now*.06):0)
-    const angle=T.MathUtils.lerp(spread,n===2?.227+.23*flutter+.01*sway:.34,centerPose)*(1-close)+.07*pose+.09*releaseBlades+.04*Math.sin(Math.PI*clamp((snipAge-42)/100))
+    const angle=T.MathUtils.lerp(spread,n===2?.227+.23*flutter+.01*sway:.34,centerPose)*(1-close)+.07*pose+.09*releaseBlades+.04*Math.sin(Math.PI*clamp((closing-42)/100))
     blades.children[0].rotation.z=angle
     blades.children[1].rotation.z=-angle
     previous=t

@@ -1,7 +1,7 @@
 import {Game,defaults} from './game.ts'
 import {Sound} from './audio.ts'
 import {setup} from './scene.ts'
-import {share} from './results.ts'
+import {goal,share} from './results.ts'
 import {load,required,library} from './models.ts'
 import {el,tr,update} from './ui.ts'
 
@@ -134,7 +134,7 @@ async function start(){
     const result=game.result,over=game.over
     game.tick(now)
     if(!result&&game.result)save()
-    if(!over&&game.over){save();sound.burn(false);sound.play('over')}
+    if(!over&&game.over){save();sound.burn(false);sound.play(game.celebrates(goal)?'clear':'over')}
     if(stage!==game.level.n||summary!==game.over){
       const missing=required(game.level,game.over).filter(name=>!library.has(name))
       if(missing.length){
@@ -154,7 +154,7 @@ async function start(){
     }
     if(game.lives===1&&!library.has('bomb-purple')&&!preparedFinal){
       preparedFinal=true
-      load(['bomb-purple']).catch(()=>{})
+      load(required(game.level,true)).catch(()=>{})
     }
     const aim=render(game,now)
     update(game,now,input,sound.muted,now<until?tr(notice):'',aim)

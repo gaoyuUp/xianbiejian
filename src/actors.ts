@@ -12,6 +12,13 @@ function arc(radius:number,start:number,end:number,thickness:number,color:number
 
 const glovePose=[[.69,-.24,.87],[.245,-.47,1.03],[.76,.49,.61]]
 
+// Offset the gloves so the eyes stay clear as they move around each cheek.
+export function idleHands(sec:number,color:number,scare:number){
+  const phase=sec*(1.8+.19*color)+color*2.15
+  const lift=(offset:number)=>mix(smooth(.5+.56*Math.sin(phase+offset)+.14*Math.sin(phase*1.8)),1,scare)
+  return {left:lift(-.39),right:lift(.39)}
+}
+
 export function cheerPose(ms:number,cut:boolean,pair:boolean){
   const age=ms-(pair?(cut?105:315):205)
   const duration=pair?420:480
@@ -75,11 +82,12 @@ export function face(root:T.Object3D){
     body.add(drop)
     return {eye,white,pupil,lid,brow,happy,drop}
   })
-  return (sec:number,id:number,gaze:number,run:number,panic:number,joy:number,soot:number,selected:number,pair=false,flinch=0,relief=0,cut=false,up=0,gaspNow?:boolean,handsUp=0,handsHead=0,fear=0,fright=0,dazed=0,miss?:ReturnType<typeof missPose>)=>{
+  return (sec:number,id:number,gaze:number,run:number,panic:number,joy:number,soot:number,selected:number,pair=false,flinch=0,relief=0,cut=false,up=0,gaspNow?:boolean,handsUp=0,handsHead=0,fear=0,fright=0,dazed=0,miss?:ReturnType<typeof missPose>,idle?:ReturnType<typeof idleHands>)=>{
     const stride=Math.sin(sec*39+id*Math.PI)
     const effort=Math.abs(run)
     const cheer=sec*(2.7+id*.24)+id*2.1
     const blink=Math.max(flinch,!colored&&joy>.7?0:Math.pow(Math.max(0,Math.sin(sec*(2.14+.085*id)+id*2.75)),104))
+    const startled=idle?Math.min(idle.left,idle.right)*handsUp:0
     const cover=miss&&!soot?miss.cover:0
     const peek=miss?.peek??0
     const rub=dazed*(miss?.rub??0)
@@ -112,8 +120,8 @@ export function face(root:T.Object3D){
       pupil.scale.setScalar(colored?(relief>.2?.85:(.81-.62*panic)*(1-.36*soot)):
         ((pair?.84:.93)+.13*joy-.58*panic)*(1-.27*soot))
       if(brow){
-        brow.position.y=.442+.06*wide+.035*joy+.055*fright*(Number(gaspNow===true)-hidden)
-        brow.rotation.z=side*(.36*joy-.33-.15*wide-.14*relief)+fright*(.09*Math.sin(5*sec+id)+.13*dazed)
+        brow.position.y=.442+.06*wide+.035*joy+.055*startled+.055*fright*(Number(gaspNow===true)-hidden)
+        brow.rotation.z=side*(.36*joy-.33-.15*wide-.14*relief+.2*startled)+fright*(.09*Math.sin(5*sec+id)+.13*dazed)
       }
       drop.visible=panic>.14&&soot===0&&joy<.1
       drop.scale.set(.035,.065,.035).multiplyScalar(panic)
@@ -124,7 +132,7 @@ export function face(root:T.Object3D){
     teeth.visible=joy<.2&&relief<.2&&(soot===0||dazed>0)&&!gasp
     teeth.position.y=-.214-.053*panic+.013*fear*Math.sin(sec*39)
     open.visible=joy<.2&&relief<.2&&!teeth.visible
-    open.scale.set(.076+.036*fright,.105+.044*fright+.027*Math.sin(sec*18),.06)
+    open.scale.set(.076+.036*fright+.042*startled,.105+.044*fright+.038*startled+.027*Math.sin(sec*18),.06)
     open.position.z=1.01
     grin.visible=relief>=.2
     grin.scale.set(1.06,relief*(.94+.07*Math.sin(cheer)),1)
@@ -149,9 +157,16 @@ export function face(root:T.Object3D){
         hand.position.z=mix(hand.position.z,cut?.94:.46,relief)
       }
       hand.rotation.z=-side*(worry*(id===2?1.13:.42)+joy*1.6*(1-relief))
-      if(handsUp>0){
-        hand.position.x=mix(hand.position.x,side*(.72+.15*fright),handsUp)
-        hand.position.y=mix(hand.position.y,.34+.03*Math.sin(sec*29+i*2.2+id),handsUp)
+      if(idle){
+        const lift=i?idle.right:idle.left
+        const arc=Math.sin(Math.PI*lift)
+        const weight=handsUp*(1-effort)
+        handPose.set(side*(.21+.38*lift+.36*arc),-.48+1.17*lift,1.03-.42*lift-.17*arc)
+        hand.position.lerp(handPose,weight)
+        hand.rotation.z=mix(hand.rotation.z,-side*(.22+1.14*lift),weight)
+      }else if(handsUp>0){
+        hand.position.x=mix(hand.position.x,side*(.72+.15*fright+.09*relief),handsUp)
+        hand.position.y=mix(hand.position.y,.34+.03*Math.sin(sec*29+i*2.2+id)+relief*(.22+.09*Math.sin(cheer*2+i)),handsUp)
         hand.position.z=mix(hand.position.z,.76,handsUp)
         hand.rotation.z=mix(hand.rotation.z,-side*.45,handsUp)
       }
@@ -227,12 +242,12 @@ export function demoAim(count:number,seconds:number){
   return 0
 }
 
-// Stagger the two takeoffs so the incoming trio passes behind them.
-export function pairDeparture(ms:number,index:number){
+// Stagger the takeoffs so the next group drops behind the departing group.
+export function departure(ms:number,index:number){
   return clamp((ms-index*45)/425)**1.65
 }
 
-export function trioImpact(index:number){
+export function arrivalTime(index:number){
   return 375+index*60
 }
 

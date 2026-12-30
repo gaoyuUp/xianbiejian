@@ -92,7 +92,7 @@ export function rope(source:T.Mesh){
   // Share geometry but keep the departing pair's cut lengths independent.
   function copyStanding(){
     const values=T.UniformsUtils.clone(uniform)
-    return {mesh:strand(false,values),uniform:values,fibers:fibers.clone(),offset:new T.Vector3()}
+    return {mesh:strand(false,values),uniform:values,fibers:fibers.clone(),offset:new T.Vector3(),start:new T.Vector3()}
   }
   return {mesh,uniform,fibers,loose,piece,fallen,copyStanding}
 }

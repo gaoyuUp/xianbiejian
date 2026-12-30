@@ -1,4 +1,12 @@
 node_modules/
 dist/
 .DS_Store
-src/packed/
+.workbuddy-ai/
+.env
+.env.*
+!.env.example
+*.zip
+*.glb
+*.map
+sucai/
+REPRODUCTION-SPEC.md

@@ -45,3 +45,15 @@ test('结算统计准确保留本局数据与此前纪录',()=>{
   assert.equal(g.previousBest,100)
   assert.equal(g.records.best,150)
 })
+
+test('普通局超个人最高分才庆祝，好友局以挑战分为准',()=>{
+  const g=new Game()
+  g.previousBest=1450
+  g.score=1450
+  assert.equal(g.celebrates(null),false)
+  assert.equal(g.celebrates(1400),true)
+  g.score=1451
+  assert.equal(g.celebrates(null),true)
+  assert.equal(g.celebrates(1451),false)
+  assert.equal(g.celebrates(2000),false)
+})

@@ -382,29 +382,29 @@ test('三人构图给两侧和相邻角色留有空隙，双人保持靠近',asy
   }
 })
 
-test('三人演示只由打火机吓唬触发换位，冷却期间不再换，长按时跑完当前换位',()=>{
+test('三人待机每两次吓唬换一次，按住时完成已起跑的换位',()=>{
   const g=new Game()
   for(const n of [1,3,5]){
     g.level=g.book(n)
     assert.equal(g.demoSwaps(0,n!==5).length,0)
   }
   g.level=g.book(5)
-  g.scareSwap(100,()=>.9)
+  g.scareSwap(100)
   assert.equal(g.demoSwaps(100,true).length,0)
-  g.scareSwap(100,()=>0)
-  const first=g.demoSwaps(100,true)[0]
+  g.scareSwap(2100)
+  const first=g.demoSwaps(2100,true)[0]
   assert.equal(first.left,0)
-  assert.equal(first.at,360)
-  g.scareSwap(200,()=>0)
-  assert.equal(g.demoSwaps(200,true).length,1)
+  assert.equal(first.at,2360)
+  g.scareSwap(2200)
+  assert.equal(g.demoSwaps(2200,true).length,1)
   const done=first.at+first.duration
   assert.equal(g.demoSwaps(done,true).length,0)
   assert.deepEqual(g.cast,[1,0,2])
   assert.equal(g.round,null)
-  g.scareSwap(done+4100,()=>0)
-  assert.equal(g.demoSwaps(done+4100,true).length,0)
-  g.scareSwap(done+4200,()=>0)
-  const next=g.demoSwaps(done+4200,true)[0]
+  g.scareSwap(done+1000)
+  assert.equal(g.demoSwaps(done+1000,true).length,0)
+  g.scareSwap(done+3000)
+  const next=g.demoSwaps(done+3000,true)[0]
   assert.equal(next.left,1)
   const now=next.at+next.duration/2
   g.press(now,150)
@@ -419,11 +419,12 @@ test('三人演示只由打火机吓唬触发换位，冷却期间不再换，�
 test('按住时取消尚未启动的演示换位，非待机状态不会触发',()=>{
   const g=new Game()
   g.level=g.book(6)
-  g.scareSwap(0,()=>0)
+  g.scareSwap(0)
+  g.scareSwap(60)
   g.press(100,100)
   assert.equal(g.demoSwaps(120,true).length,0)
   assert.deepEqual(g.cast,[0,1,2])
-  g.scareSwap(200,()=>0)
+  g.scareSwap(200)
   assert.equal(g.demoSwaps(220,true).length,0)
 })
 
@@ -441,6 +442,7 @@ test('同阵容续关保留换位后的角色和断线位置，新增角色才�
   cut(newCast)
   newCast.tick(newCast.ended+1350)
   assert.equal(newCast.entry.keep,0)
+  assert.equal(newCast.entry.outgoing,2)
   const g=start(5)
   g.round.moves=[{at:300,left:0,duration:250}]
   g.round.target=1
@@ -808,21 +810,21 @@ test('三人回中时两侧对称，确认前剪刀已贴近中间且不过冲',
 })
 
 test('双人升到三人时两组短暂同框，旧角色依次离场，新角色落地前已让开',async()=>{
-  const {pairDeparture,trioImpact,arrival}=await import('../src/actors.ts')
+  const {departure,arrivalTime,arrival}=await import('../src/actors.ts')
   const g=start(4)
   cut(g)
   g.tick(g.ended+g.cutDuration)
   assert.equal(g.level.count,3)
   assert.ok(g.entry.changed&&g.entry.keep===0)
-  assert.equal(pairDeparture(0,0),0)
-  assert.ok(pairDeparture(300,0)>pairDeparture(300,1))
+  assert.equal(departure(0,0),0)
+  assert.ok(departure(300,0)>departure(300,1))
   for(const i of [0,1]){
-    assert.ok(pairDeparture(300,i)>.1&&pairDeparture(300,i)<.8)
-    assert.equal(pairDeparture(470,i),1)
+    assert.ok(departure(300,i)>.1&&departure(300,i)<.8)
+    assert.equal(departure(470,i),1)
   }
   for(const i of [0,1,2]){
-    assert.ok(arrival(300-trioImpact(i)).drop<.85)
-    if(i>0)assert.ok(trioImpact(i)>trioImpact(i-1))
+    assert.ok(arrival(300-arrivalTime(i)).drop<.85)
+    if(i>0)assert.ok(arrivalTime(i)>arrivalTime(i-1))
   }
 })
 
@@ -886,5 +888,35 @@ test('同关续剪通过长按保护后立即长线，角色复位前后进度�
     }
     assert.equal(g.regrowth(hold+1000),1)
     assert.equal(g.wins,1)
+  }
+})
+
+test('三人过关进入双人关时整体换场，升空顺序覆盖三人',async()=>{
+  const {departure}=await import('../src/actors.ts')
+  const g=start(6)
+  g.wins=1
+  cut(g,100)
+  assert.ok(g.replaceCast)
+  g.tick(g.ended+g.cutDuration)
+  assert.equal(g.level.n,7)
+  assert.equal(g.entry.outgoing,3)
+  assert.equal(g.entry.keep,0)
+  for(const i of [0,1,2]){
+    assert.ok(departure(300,i)>0&&departure(300,i)<1)
+    assert.equal(departure(520,i),1)
+  }
+})
+
+test('三人待机各自抬手、放手，虚晃时举手护头',async()=>{
+  const {idleHands}=await import('../src/actors.ts')
+  for(let color=0;color<3;color++){
+    const poses=Array.from({length:480},(_,i)=>idleHands(i/60,color,0))
+    for(const side of ['left','right']){
+      const values=poses.map(p=>p[side])
+      assert.ok(Math.min(...values)<.12&&Math.max(...values)>.9)
+      assert.ok(values.every((x,i)=>!i||Math.abs(x-values[i-1])<.1))
+      assert.equal(idleHands(1,color,1)[side],1)
+    }
+    assert.ok(poses.some(p=>Math.abs(p.left-p.right)>.25))
   }
 })

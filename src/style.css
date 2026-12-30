@@ -120,17 +120,17 @@ section{text-shadow:0 .5em var(--dark);filter:drop-shadow(0 0 1.5em #06383aca)}
 }
 
 #intro{position:absolute;top:13.5%;left:6em;text-align:left}
-#stageName{font-size:14em;line-height:1.12;text-shadow:0 .08em var(--dark);letter-spacing:-.05em}
+#stageName{font-size:15em;line-height:1.06;text-shadow:0 .08em var(--dark);letter-spacing:-.05em}
 #stageName span{display:block;transform:rotate(-4deg);animation:enter .28s backwards}
 #stageName span:nth-child(even){transform:rotate(4deg)}
 #lesson{font-size:3.85em;line-height:1.2;margin-top:.9em;text-shadow:0 .12em var(--dark);animation:enter .25s .18s backwards}
 .multi #intro{top:calc(max(9%,21em) + env(safe-area-inset-top));left:0;width:100%;text-align:center}
-.multi #stageName{font-size:13.15em}
+.multi #stageName{font-size:14.5em}
 .multi #stageName span,:lang(en) #stageName span{display:inline-block}
 .multi #lesson{margin-top:.36em}
 @media(max-height:480px) and (orientation:landscape){
   #intro,.multi #intro{left:3em;top:27%;width:40em;text-align:left}
-  .multi #stageName{font-size:9em}
+  .multi #stageName{font-size:9.8em}
   #lesson{font-size:3.4em}
 }
 .multi section.chase{top:calc(10% + env(safe-area-inset-top));left:0;width:100%;text-align:center}
@@ -149,21 +149,30 @@ section{text-shadow:0 .5em var(--dark);filter:drop-shadow(0 0 1.5em #06383aca)}
 .finished #challenge{display:none}
 #challenge.won{color:#8dffb4}
 .finished header,.finished #stats,.finished footer .row{display:none}
-.finished footer{bottom:calc(env(safe-area-inset-bottom) + 4em)}
-.finished #actions button{width:41%;padding:.85em .2em;font-size:5em}
+.finished footer{bottom:calc(var(--safe-bottom) + 4em)}
+.finished #actions button{width:44%;padding:.85em .2em;font-size:5em}
 .finished #actions button:last-child{box-shadow:0 .16em #bfa97c}
-#summary{position:absolute;top:calc(8% + env(safe-area-inset-top));width:100%;text-align:center;animation:enter .35s both}
+#summary{
+  position:absolute;top:calc(5.2% + env(safe-area-inset-top));width:100%;text-align:center;
+  font-size:min(1em,calc((var(--height) - var(--safe-bottom) - env(safe-area-inset-top)) * .005));
+  font-family:ui-rounded,"Arial Rounded MT Bold","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+  font-weight:900;line-height:1.2;animation:enter .35s both
+}
 #summary h2,#summary p{margin:0}
-#summary h2{font-size:8.1em;text-shadow:0 .08em var(--dark);line-height:1.3}
-#summary p,#scoreLabel,#record{font-size:4.1em;text-shadow:0 .09em var(--dark);margin-top:.45em}
-#scoreLabel{margin-top:1.45em}
-#total{letter-spacing:.012em;-webkit-text-stroke:.032em;font-size:26em;display:block;line-height:1.17;animation:pop .44s}
-#total.large{font-size:17em}
-#record{color:var(--gold);margin:.65em auto}
-#metrics{display:flex;justify-content:center;gap:14em;margin-top:4em}
-#metrics div{font-size:3.6em;text-shadow:0 .1em var(--dark)}
-#metrics strong{display:block;font-size:1.72em}
-#extra{font-size:3.15em;margin-top:1.2em;text-shadow:0 .11em var(--dark)}
+#summary h2{font-size:8.8em;letter-spacing:.045em;text-shadow:0 .065em var(--dark);-webkit-text-stroke:.04em;transform:rotate(-1deg)}
+#summary h2 span{display:inline-block;transform:rotate(-3deg)}
+#summary h2 span:nth-child(even){transform:translateY(.035em) rotate(4deg)}
+#summary p,#scoreLabel,#record{font-size:3.85em;text-shadow:0 .09em var(--dark)}
+#summary p{margin-top:.58em}
+#scoreLabel{margin-top:1.05em}
+#total{font-family:ui-rounded,"Arial Rounded MT Bold","Arial Black",system-ui,sans-serif;letter-spacing:.045em;-webkit-text-stroke:.063em;font-size:26em;display:block;line-height:1.16;text-shadow:0 .065em var(--dark);animation:pop .44s}
+#total.large{font-size:16em}
+#record{display:inline-block;color:var(--cream);margin:.6em auto .2em}
+#record.new{font-size:4.35em;color:white;background:#ff503b;transform:rotate(-3deg);padding:.36em .9em;border-radius:.58em;box-shadow:0 .16em var(--dark);text-shadow:none}
+#metrics{display:flex;justify-content:center;gap:10em;margin-top:2.4em}
+#metrics div{font-size:3.65em;text-shadow:0 .08em var(--dark)}
+#metrics strong{display:block;font-size:1.86em;margin-top:.12em}
+#extra{font-size:3.24em;margin-top:1.14em;white-space:nowrap;text-shadow:0 .1em var(--dark)}
 #sharing{background:transparent;border:none;color:var(--cream);width:min(95vw,49dvh,460px);max-height:98dvh;text-align:center;padding:0;overflow:auto;font-size:clamp(12px,min(3.65vw,1.8dvh),17px);touch-action:pan-y}
 #sharing::backdrop{background:#031f23e8}
 #sharing h2{font-size:1.45em;margin:.2em 0 .55em}
@@ -175,13 +184,12 @@ section{text-shadow:0 .5em var(--dark);filter:drop-shadow(0 0 1.5em #06383aca)}
 #link{color:#8dffb4;user-select:text;overflow-wrap:anywhere}
 #close{display:block;background:none;color:inherit;margin:0 auto;padding:1em 2em .35em}
 @media(max-aspect-ratio:1/2){
-  #summary{top:calc(10% + env(safe-area-inset-top))}
-  #metrics{margin-top:6em}
+  #summary{top:calc(6% + env(safe-area-inset-top))}
 }
 @media(max-height:540px) and (orientation:landscape){
   .finished footer{bottom:env(safe-area-inset-bottom)}
   .finished #actions button{width:30%;padding:.6em}
-  #summary{top:3%;transform:scale(.84);transform-origin:top}
+  #summary{top:2.5%;font-size:calc(var(--height)*.00475)}
   #sharing{width:min(90vw,306px)}
   h1 span{font-size:13em}
 }
@@ -192,7 +200,7 @@ section{text-shadow:0 .5em var(--dark);filter:drop-shadow(0 0 1.5em #06383aca)}
   .wechat{--u:calc(min(94vw,var(--height)*.46)/100)}
   .wechat main{font-weight:800;-webkit-text-stroke:.02em}
   .wechat h1 span{font-size:13.6em;line-height:1.17}
-  .wechat #stageName{font-size:11.4em}
+  .wechat #stageName{font-size:12.6em}
   .wechat #stats{font-size:3.05em;gap:.65em}
   .wechat #tip{font-size:4.2em}
   .wechat #combo{font-size:2.95em}

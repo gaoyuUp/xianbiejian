@@ -3,7 +3,7 @@ import {targetScore,compareScore,challengeUrl} from './challenge.ts'
 
 const get=(id:string)=>document.getElementById(id)!
 const text=(cn:string,en:string,jp:string)=>({en,ja:jp}[document.documentElement.lang]??cn)
-const goal=targetScore(location.search)
+export const goal=targetScore(location.search)
 const format=(v:number)=>v.toLocaleString('en-US')
 const stage=(n:number)=>text('第 '+n+' 关','Level '+n,'第 '+n+' 面')
 const combo=(n:number)=>text(n+' 连',n+'×',n+' 連')
@@ -14,7 +14,7 @@ const copyLabel=()=>text('复制文字和链接','Copy text & link','文章と�
 
 function comparison(g:Game){
   if(goal===null){
-    if(g.score>g.previousBest)return text('刷新个人纪录！','New personal best!','自己ベスト更新！')
+    if(g.celebrates(goal))return text('新纪录！','New personal best!','自己ベスト更新！')
     if(g.score===g.previousBest)return g.score?text('追平个人纪录！','Matched your best!','自己ベストタイ！'):text('再试一次吧！','Try again!','もう一度！')
     const diff=format(g.previousBest-g.score)
     return text('离个人最高分还差 '+diff,diff+' below your best','自己ベストまであと '+diff)
@@ -45,14 +45,15 @@ function verdict(g:Game){
 }
 export function showResults(g:Game){
   const [headline,reason]=verdict(g)
-  get('summary').querySelector('h2')!.textContent=headline
+  get('summary').querySelector('h2')!.innerHTML=Array.from(headline,ch=>'<span>'+ch+'</span>').join('')
   get('reason').textContent=reason
   get('scoreLabel').textContent=scoreLabel()
   get('total').textContent=format(g.score)
   get('total').classList.toggle('large',format(g.score).length>5)
   get('record').textContent=comparison(g)
+  get('record').classList.toggle('new',g.celebrates(goal))
   get('metrics').innerHTML='<div>'+reach()+'<strong>'+stage(g.level.n)+'</strong></div><div>'+streak()+'<strong>'+combo(g.peak)+'</strong></div>'
-  get('extra').textContent=[text('剪对','Cuts','成功')+' '+g.correct,text('最快反应','Fastest','最速')+' '+(g.fastest?g.fastest+' ms':'—'),text('历史最高','Best','最高')+' '+stage(g.records.level)].join('　')
+  get('extra').textContent=[text('剪对','Cuts','成功')+' '+g.correct,text('最快反应','Fastest','最速')+' '+(g.fastest?g.fastest+text(' 毫秒',' ms',' ミリ秒'):'—'),text('历史最高','Best','最高')+' '+stage(g.records.level)].join('　')
 }
 function poster(canvas:HTMLCanvasElement,g:Game,url:URL){
   const c=canvas.getContext('2d')!

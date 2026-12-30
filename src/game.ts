@@ -34,8 +34,8 @@ export class Game {
   cast=[0,1,2]
   private demo:Move[]=[]
   private demoSide=0
-  private demoReadyAt=0
-  entry:{at:number,keep:number,regrow:number,changed:boolean}|null=null
+  private scares=0
+  entry:{at:number,keep:number,regrow:number,changed:boolean,outgoing?:number}|null=null
   points=0
   cleared=false
   over=false
@@ -53,10 +53,12 @@ export class Game {
   lateMs=0
   get failed(){return !!this.result&&this.result!=='cut'}
 
-  // Only an idle lighter's fake flame may shuffle the three bombs, and not often.
-  scareSwap(now:number,random=Math.random){
+  celebrates(goal:number|null){return this.score>(goal??this.previousBest)}
+
+  scareSwap(now:number){
     if(this.down!==null||this.result||this.over||this.level.count!==3)return
-    if(this.demo.length||now<this.demoReadyAt||random()>.72)return
+    if(this.demo.length||++this.scares<2)return
+    this.scares=0
     this.demo.push({at:now+260,left:this.demoSide,duration:380})
   }
 
@@ -69,7 +71,6 @@ export class Game {
       ;[this.cast[i],this.cast[i+1]]=[this.cast[i+1],this.cast[i]]
       this.demoSide=1-i
       this.demo.length=0
-      this.demoReadyAt=now+4200
     }else if(move&&!idle&&now<move.at-100)this.demo.length=0
     return this.demo
   }
@@ -88,6 +89,7 @@ export class Game {
       return true
     }
     if(this.down!==null||this.result||this.over)return false
+    this.scares=0
     this.down=now
     this.origin=this.extreme=x
     this.select(this.level.count===2?-1:Math.floor(this.level.count/2))
@@ -192,7 +194,7 @@ export class Game {
     const nextCast=[0,1,2]
     for(let id=0;id<keep;id++)nextCast[finalSlot(id)]=this.cast[id]
     this.cast=nextCast
-    this.entry={at:now,keep,changed:this.cleared,regrow:keep?finalSlot(this.cutId):-1}
+    this.entry={at:now,keep,outgoing:keep?0:this.level.count,changed:this.cleared,regrow:keep?finalSlot(this.cutId):-1}
     if(this.cleared){this.level=this.book(this.level.n+1);this.wins=0}
     this.result=null
     this.cleared=false

@@ -2,6 +2,7 @@ import * as T from 'three'
 import {gradient} from './effects.ts'
 
 export function stage(canvas:HTMLCanvasElement){
+  const mobile=matchMedia('(pointer: coarse)').matches
   const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false})
   renderer.shadowMap.enabled=true
   renderer.shadowMap.type=T.PCFShadowMap
@@ -11,7 +12,7 @@ export function stage(canvas:HTMLCanvasElement){
   key.position.set(-5.2,9,11)
   key.target.position.set(0,-.6,0)
   key.castShadow=true
-  key.shadow.mapSize.setScalar(2048)
+  key.shadow.mapSize.setScalar(mobile?1024:2048)
   Object.assign(key.shadow.camera,{left:-6,right:6,top:8,bottom:-5,near:2,far:32})
   key.shadow.bias=-.0004
   key.shadow.normalBias=.02
@@ -67,15 +68,17 @@ export function stage(canvas:HTMLCanvasElement){
   wall.receiveShadow=true
   scene.add(wall)
   const map=gradient()
-  let dpr=Math.min(2,devicePixelRatio)
-  const viewport={bottom:0}
+  let dpr=Math.min(mobile?1.75:2,devicePixelRatio)
+  const viewport={bottom:0,height:0}
   function resize(){
     const w=canvas.clientWidth,h=canvas.clientHeight
+    if(!w||!h)return
+    viewport.height=h
     viewport.bottom=(parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-bottom'))||0)/h
+    if(resolution.value.x===Math.floor(w*dpr)&&resolution.value.y===Math.floor(h*dpr))return
     camera.aspect=w/h
     camera.updateProjectionMatrix()
-    renderer.setPixelRatio(dpr)
-    renderer.setSize(w,h,false)
+    renderer.setDrawingBufferSize(w,h,dpr)
     renderer.getDrawingBufferSize(resolution.value)
   }
   resize()

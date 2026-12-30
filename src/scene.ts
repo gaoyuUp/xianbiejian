@@ -6,7 +6,7 @@ import {Effects,flame,explosion,fuelWindow,fuseSpark} from './effects.ts'
 import {rope} from './rope.ts'
 import {FuelMotion,gesture,idleCue,pairYaw} from './lighter.ts'
 import {capPauseMs,clamp,fuseHeight,fuseTailMs,position,smooth,type Round,type Action} from './levels.ts'
-import type {Game} from './game.ts'
+import {settleMs,type Game} from './game.ts'
 import type {Sound} from './audio.ts'
 
 const vec=(x=0,y=0,z=0)=>new T.Vector3(x,y,z)
@@ -141,7 +141,7 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
   function lineup(time:number,poster=false){
     const sec=reduced.matches?1:time/1000
     const size=Math.min(1.13,camera.aspect*1.68)
-    const compact=!poster&&canvas.clientHeight<480
+    const compact=!poster&&viewport.height<480
     camera.position.set(0,6,5/Math.tan(Math.PI*25/360))
     camera.lookAt(0,poster?3.48:compact?3.18:3.72,0)
     camera.zoom=1
@@ -183,8 +183,7 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
     card.width=960
     card.height=1200
     try{
-      renderer.setPixelRatio(1)
-      renderer.setSize(card.width,card.height,false)
+      renderer.setDrawingBufferSize(card.width,card.height,1)
       renderer.getDrawingBufferSize(resolution.value)
       camera.aspect=card.width/card.height
       lineup(1180,true)
@@ -195,7 +194,7 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
     }
     return card
   }
-  function render(g:Game,now:number){
+  function render(g:Game,now:number,warmup=false){
     prepare(g)
     if(g.over){
       if(!overSince)overSince=now
@@ -226,7 +225,9 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
     const flash=boom?1-clamp(blastTime/310):0
     const kick=boom?Math.sin(Math.PI*clamp(blastTime/670)):0
     const bright=burning?1-clamp(elapsed/170):0
-    const wrongTrio=n===3&&g.result==='wrong'
+    const wrongTrio=n===3&&g.failed&&g.cutId>=0
+    const snipDelay=g.result==='held'?(g.lateMs||Infinity):0
+    const snipAge=end-snipDelay
     const charred=boom?smooth(blastTime/210)*(wrongTrio?.18:1):0
     const mid=(n-1)/2
     const waiting=g.down===null
@@ -240,7 +241,7 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
     const play=still?0:idleMix
     const manualAim=n===3?g.aimAt(now):n===2&&g.selected>=0?g.selected*2-1:0
     const aimTarget=waiting&&!still?demoAim(n,demoTime):manualAim
-    const align=g.cutId<0?0:smooth(end/42)
+    const align=g.cutId<0?0:smooth(snipAge/42)
     const aim=T.MathUtils.lerp(spring.update(aimTarget,dt,n===3?40:30),aimTarget,align)
     if(g.selected!==oldSelection&&g.down!==null&&!g.result&&n>1)sound.play('slide')
     oldSelection=g.selected
@@ -257,12 +258,13 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
     const passed=(ms:number)=>previousAge<ms&&age>=ms&&age-ms<180
     const dropping=entry&&entry.keep<n
     const chase=g.chaseCut!==null
-    const settling=won?smooth((end-g.settleAt)/310):0
+    const settling=won?smooth((end-g.settleAt)/settleMs):0
+    const regrowth=g.regrowth(now)
     const blackWin=n<3&&won,trioWin=n===3&&won
     const celebrate=trioWin?smooth((end-90)/310)*(1-settling):0
     const pose=chase?smooth((end-42)/175)*(1-settling):0
     const exit=g.replaceCast?motion*smooth((end-g.cutDuration+270)/294):0
-    const compact=canvas.clientHeight<480
+    const compact=viewport.height<480
     const room=g.failed?smooth((blastTime-600)/560):0
     const distance=n===3?1.14:n===2?.5:0
     framing+=(distance+room*(compact?.6:.4)-framing)*(1-Math.exp(-dt*10))
@@ -312,10 +314,8 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
       if(at(r.ignite)||early&&after(g.blastDelay-r.burn))sound.play('ignite')
       if(boom&&after(explodeAt))sound.play('boom')
       if(after(explodeAt+390))sound.play('hiss')
-      if(after(0)){
-        if(!boom&&g.result!=='none')sound.play(early?'empty':'snip')
-        if(!won&&!early)sound.play('fail')
-      }
+      if(after(snipDelay)&&!boom&&g.result!=='none')sound.play(early?'empty':'snip')
+      if(after(0)&&!won&&!early)sound.play('fail')
       if(won&&after(55)){
         sound.play(g.cleared?l.kind==='boss'?'boss':'clear':'win')
         if(g.cleared)for(const side of [-1,1])
@@ -324,7 +324,7 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
       if(g.lives===1&&!g.result&&now-lastBeat>820){lastBeat=now;sound.play('beat')}
     }
     let sizzling=(burning&&!atCap)||(won&&end<42)
-    if(entry&&entry.regrow>=0&&passed(90))sound.play('grow')
+    if((g.waitingForHold&&after(g.settleAt))||(entry?.changed&&entry.regrow>=0&&passed(90)))sound.play('grow')
     const singlePair=n===2&&l.lights===1
     const lampScale=n===1?1:Math.min(singlePair?.96:.76,width/(l.lights*2.95))
     if(r){
@@ -735,8 +735,9 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
       mesh.position.copy(cap)
       mesh.rotation.z=-swing
       mesh.scale.set(n===1?1:n===2?.96:.91,length,1)
-      const detached=cut&&end>=42
-      const growth=fresh&&!fromPair?smooth((since+95)/460):regrow?smooth((age-60)/510):1
+      const detached=cut&&snipAge>=42
+      const extending=regrowth>0&&(g.waitingForHold?cut:regrow)
+      const growth=extending?regrowth:fresh&&!fromPair?smooth((since+95)/460):regrow?smooth((age-60)/510):1
       const rebound=motion*Math.sin(Math.PI*growth)
       const ripple=motion*reaction*(n===3?.10:n===2?.32:.185)+.32*rebound+.38*Math.abs(landing)
       uniform.ripple.value=ripple
@@ -759,8 +760,9 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
       }
       uniform.front.value=burn&&!detached?front:1.2
       // A wrong cut only nips the fuse near the cap, leaving a short frayed stub.
-      const cutFrac=n===3&&cut&&g.result==='wrong'?Math.min(split,.9/Math.max(.5,length)):split
-      const tip=detached?cutFrac*(1-.49*celebrate):fresh||regrow?T.MathUtils.lerp(fresh?.115:split,1,growth):1
+      const cutFrac=wrongTrio&&cut?Math.min(split,.9/Math.max(.5,length)):split
+      const tip=extending?T.MathUtils.lerp(n===3?.51*split:split,1,growth)
+        :detached?cutFrac*(1-.49*celebrate):fresh||regrow?T.MathUtils.lerp(fresh?.115:split,1,growth):1
       uniform.tip.value=tip
       fibers.visible=(!burn||detached)&&!(target&&boom)
       const ropeX=(h:number)=>cap.x+mesh.scale.x*(uniform.bend.value*h+bow*Math.sin(Math.PI*h)+.045*Math.sin(7*h)+ripple*h/Math.max(.1,tip)*Math.sin(uniform.phase.value-8*h/Math.max(.1,tip)))
@@ -769,11 +771,11 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
       fibers.rotation.z=mesh.rotation.z
       mesh.localToWorld(fibers.position.set((ropeX(tip)-cap.x)/mesh.scale.x,tip,0))
       fibers.scale.x=mesh.scale.x
-      if(cut&&after(42)){
+      if(cut&&after(snipDelay+42)){
         fx.burst(vec(ropeX(cutFrac),cap.y+cutFrac*length,z),'fiber',20)
         loose.groundZ=stance+.98
         // Toss the cut end past the larger shells so it clears their faces during the leap.
-        loose.release(g.ended+42,cutFrac,front,won?r!.burn:0,h=>vec(ropeX(h),cap.y+h*length,cap.z),blackWin?4.6:undefined)
+        loose.release(g.ended+snipDelay+42,cutFrac,front,won?r!.burn:0,h=>vec(ropeX(h),cap.y+h*length,cap.z),blackWin?4.6:undefined)
         fallen.split.value=cutFrac
         piece.visible=true
       }
@@ -867,7 +869,7 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
     // Keep the open handles in front of both caps, just above the pupils.
     const front=n===2?centerPose:0
     const startleLift=motion*force*clamp(1-(now-startle)/270)
-    const missLift=wrongTrio?.56*smooth((end-60)/240):0
+    const missLift=wrongTrio?.56*smooth((snipAge-60)/240):0
     const cheerLift=blackWin?.76*smooth((end-42)/200)*(1-settling):0
     const y=cutY+missLift+cheerLift-.15*pose+(n===3&&!burning?.31*startleLift:0)+front*(.66+.45*startleLift)
       +(.025*sway+play*(.063*Math.sin(3*demoTime)+(n===1?.13:0))+.05*twitch)*(1-align)*(burning?0:1)
@@ -878,18 +880,23 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
     const reveal=dropping&&motion?smooth((age-340)/350):1
     scissors.model.scale.setScalar(bladeScale*(1+motion*.045*travel+.06*front)*reveal*(1-exit)*(1-retryFade))
     blades.rotation.x=n===3?-.77:T.MathUtils.lerp(n===2?-.73:restPitch,-.25,front)
-    const close=g.result&&(g.result!=='held'||g.lateMs>0)&&g.result!=='none'?smooth(end/42)*(1-settling):0
+    const close=g.result&&g.result!=='none'?smooth(snipAge/42)*(1-settling):0
     const releaseBlades=trioWin&&!chase?smooth((end-130)/260)*(1-settling):0
     const flutter=play*(.066*Math.sin(4.3*demoTime)-.135*Math.pow(Math.max(0,Math.sin(2.7*demoTime)),8))
     const spread=.39+flutter+.08*twitch+.023*sway+.05*travel+(burning?.045+.018*Math.sin(now*.06):0)
-    const angle=T.MathUtils.lerp(spread,n===2?.227+.23*flutter+.01*sway:.34,centerPose)*(1-close)+.07*pose+.09*releaseBlades+.04*Math.sin(Math.PI*clamp((end-42)/100))
+    const angle=T.MathUtils.lerp(spread,n===2?.227+.23*flutter+.01*sway:.34,centerPose)*(1-close)+.07*pose+.09*releaseBlades+.04*Math.sin(Math.PI*clamp((snipAge-42)/100))
     blades.children[0].rotation.z=angle
     blades.children[1].rotation.z=-angle
     previous=t
     previousEnd=end
     fx.update(won&&end<230?dt*.34:dt)
+    // Prime the cut strand's shadow pass and the first flame draw under the loader.
+    if(warmup)ropes[0].piece.visible=lights[0].fire.visible=lights[0].aura.visible=true
     renderer.render(scene,camera)
+    if(warmup)ropes[0].piece.visible=lights[0].fire.visible=lights[0].aura.visible=false
     return aim
   }
+  // Include hidden fire, debris and the cut strand before the first interaction.
+  await renderer.compileAsync(scene,camera)
   return Object.assign(render,{portrait})
 }

@@ -122,7 +122,7 @@ function failed(error:unknown,retry:()=>void){
 async function start(){
   progress(0)
   const render=await setup(canvas,sound,progress)
-  render(game,performance.now())
+  render(game,performance.now(),true)
   el('#loading span').style.width='100%'
   loading.hidden=true
   el('main').hidden=false

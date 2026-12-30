@@ -84,6 +84,8 @@ function instruction(l:Level,input:'mouse'|'touch'|'key'){
   return tr(input==='mouse'?'pickMouse':'aim2')
 }
 const knob=el('#knob')
+const arrows=[el('#al'),el('#ar')]
+let lastArrow=-1
 const tip=el('#tip')
 let iconInput=''
 let previous=''
@@ -93,10 +95,19 @@ export function update(g:Game,now:number,input:'mouse'|'touch'|'key',muted:boole
   const elapsed=r?g.time(now)-r.ignite:-Infinity
   const fire=elapsed>=0&&!result
   const settled=g.failed&&now-g.ended>=g.settledAt
-  const demo=!r&&l.count>1
-  const highlight=demo?(aim<-.48?0:aim>.48?l.count-1:-1):g.selected
-  const state=[highlight,settled,g.lateMs,g.resumeAt,g.retryAt,l.n,g.lives,g.score,g.selected,g.down,g.wins,result,g.over,fire,input,muted,hint,r?.seed].join()
-  if(l.count>1&&!result)knob.style.transform='translateX('+(aim*33).toFixed(2)+'px)'
+  if(l.count>1&&!result){
+    knob.style.transform='translateX('+(aim*33).toFixed(2)+'px)'
+    const slot=r?g.selected:aim<-.48?0:aim>.48?l.count-1:-1
+    const arrow=slot===0?0:slot===l.count-1?1:-1
+    if(arrow!==lastArrow){
+      lastArrow=arrow
+      arrows.forEach((el,i)=>{
+        el.style.stroke=arrow===i?'#ffcf3a':'#fff4dc'
+        el.style.opacity=arrow===i||arrow<0?'1':'.45'
+      })
+    }
+  }
+  const state=[settled,g.lateMs,l.n,g.lives,g.score,g.selected>=0,g.down!==null,g.wins,result,g.over,fire,input,muted,hint,r?.seed].join()
   if(state===previous)return
   previous=state
   el('main').classList.toggle('finished',g.over)
@@ -124,11 +135,6 @@ export function update(g:Game,now:number,input:'mouse'|'touch'|'key',muted:boole
   }
   el('#slider').hidden=l.count===1||!!result
   el('#stops circle:nth-child(2)').style.display=l.count===2?'none':''
-  for(const [i,id] of ['#al','#ar'].entries()){
-    const selected=highlight===i*(l.count-1)
-    el(id).style.stroke=selected?'#ffcf3a':'#fff4dc'
-    el(id).style.opacity=selected||highlight<0?'1':'.45'
-  }
   const intro=el('#intro')
   intro.hidden=l.n===1||!!r||g.wins>0
   if(!intro.hidden&&intro.dataset.stage!==l.n+'-'+l.kind){

@@ -4,6 +4,7 @@ export type Result = 'cut'|'early'|'wrong'|'none'|'late'|'held'
 export type Records = {best:number,streak:number,level:number,fastest:number,taught:boolean}
 export const defaults:Records={best:0,streak:0,level:1,fastest:0,taught:false}
 const centerDelay=150
+export const settleMs=310
 
 export class Game {
   book=levelBook()
@@ -102,6 +103,12 @@ export class Game {
     if(this.waitingForHold)return this.resumeAt===null?Infinity:Math.max(this.nextPressDelay,this.resumeAt-this.ended+300)
     return this.cutDuration-455
   }
+  // The same strand grows across the change from celebration to the next hold.
+  regrowth(now:number){
+    if(this.waitingForHold)return smooth((now-this.ended-this.settleAt)/640)
+    if(this.result||!this.entry||this.entry.changed||this.entry.regrow<0)return 0
+    return smooth((now-this.entry.at+settleMs)/640)
+  }
   // The input clock stays frozen. Only the animation finishes an in-flight swap.
   motionTime(now:number){
     const t=this.time(now)
@@ -111,7 +118,7 @@ export class Game {
     if(move){
       const hold=Math.max(t,move.at+.5*move.duration)
       const stop=t+(hold-t)*smooth(elapsed/155)
-      return stop+(move.at+move.duration-stop)*smooth((elapsed-this.settleAt)/310)
+      return stop+(move.at+move.duration-stop)*smooth((elapsed-this.settleAt)/settleMs)
     }
     return this.round.moves.reduce((time,m)=>m.at<=t?Math.max(time,Math.min(t+elapsed,m.at+m.duration)):time,t)
   }
@@ -193,7 +200,7 @@ export class Game {
   }
   tick(now:number){
     if(this.waitingForHold){
-      const settled=this.ended+this.settleAt+310
+      const settled=this.ended+this.settleAt+settleMs
       if(now>=settled){
         this.advance(settled)
         this.press(settled,this.origin)
@@ -237,6 +244,18 @@ export class Game {
     this.cutId=-1
     this.chaseCut=null
   }
+  // An intact fuse can still be severed after the burning one passed the blades.
+  private unlitSelection(t:number){
+    const {target,moves}=this.round!
+    if(this.selected<0||Math.round(position(moves,target,t).slot)===this.selected)return -1
+    let nearest=-1,distance=Infinity
+    for(let id=0;id<this.level.count;id++){
+      if(id===target)continue
+      const d=Math.abs(position(moves,id,t).slot-this.selected)
+      if(d<distance){nearest=id;distance=d}
+    }
+    return nearest
+  }
   release(now:number){
     if(this.resumeAt!==null){
       this.tick(now)
@@ -246,8 +265,9 @@ export class Game {
       if(now-this.retryAt<300){this.retryAt=null;return 'short'}
       this.tick(now)
     }
-    if(this.result==='held'&&now-this.ended<=500){
-      this.lateMs=Math.max(1,Math.round(now-this.down!-300-this.round!.ignite-this.round!.burn))
+    if(this.result==='held'&&!this.lateMs&&now-this.ended<=500){
+      this.lateMs=Math.max(1,Math.round(now-this.ended))
+      this.cutId=this.unlitSelection(this.motionTime(now))
       return
     }
     if(this.down===null||this.result)return
@@ -257,16 +277,11 @@ export class Game {
     if(now>=this.centerAt)this.select(1)
     const t=this.time(now)
     if(t<r.ignite)return this.finish('early',now)
+    this.cutId=this.unlitSelection(t)
     if(cutRemaining(t-r.ignite,r.burn)<=0)return this.finish('late',now)
     if(this.selected<0)return this.finish('none',now)
-    const slot=Math.round(position(r.moves,r.target,t).slot)
+    if(this.cutId>=0)return this.finish('wrong',now)
     this.cutId=r.target
-    if(slot!==this.selected){
-      this.cutId=Array.from({length:this.level.count},(_,i)=>i)
-        .filter(i=>i!==r.target)
-        .sort((a,b)=>Math.abs(position(r.moves,a,t).slot-this.selected)-Math.abs(position(r.moves,b,t).slot-this.selected))[0]
-      return this.finish('wrong',now)
-    }
     this.chaseCut=r.moves.find(m=>{
       if(m.at<r.ignite||t<m.at||t>=m.at+m.duration)return false
       const from=position(r.moves,r.target,m.at).slot

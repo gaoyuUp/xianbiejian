@@ -71,6 +71,9 @@ export class Effects{
       map,transparent:true,opacity:1.85,blending:T.AdditiveBlending,depthWrite:false
     }),this.particles.length)
     this.sparks.frustumCulled=false
+    // Create the instanced color buffers before compiling the particle shaders.
+    this.mesh.setColorAt(0,this.tint)
+    this.sparks.setColorAt(0,this.tint)
     scene.add(this.mesh,this.sparks)
     for(let i=0;i<22;i++){
       const s=new T.Sprite(new T.SpriteMaterial({map,transparent:true,depthWrite:false}))
@@ -137,10 +140,8 @@ export class Effects{
     for(let i=clouds;i<this.smoke.length;i++)this.smoke[i].visible=false
     this.mesh.count=count
     this.sparks.count=sparks
-    this.sparks.instanceMatrix.needsUpdate=true
-    if(this.sparks.instanceColor)this.sparks.instanceColor.needsUpdate=true
-    this.mesh.instanceMatrix.needsUpdate=true
-    if(this.mesh.instanceColor)this.mesh.instanceColor.needsUpdate=true
+    if(sparks)this.sparks.instanceMatrix.needsUpdate=this.sparks.instanceColor!.needsUpdate=true
+    if(count)this.mesh.instanceMatrix.needsUpdate=this.mesh.instanceColor!.needsUpdate=true
   }
 }
 

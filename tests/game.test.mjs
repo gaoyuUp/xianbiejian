@@ -825,3 +825,66 @@ test('双人升到三人时两组短暂同框，旧角色依次离场，新角�
     if(i>0)assert.ok(trioImpact(i)>trioImpact(i-1))
   }
 })
+
+test('第九关慢 89 毫秒也会剪断最左侧未点燃的线，超时只扣一次',()=>{
+  for(const tickFirst of [true,false]){
+    const g=start(9)
+    g.wins=1
+    g.cast=[1,2,0]
+    g.records.taught=true
+    const r=g.round
+    r.target=2
+    r.moves=[{at:300,left:0,duration:260},{at:760,left:1,duration:300}]
+    g.select(0)
+    const deadline=300+r.ignite+r.burn
+    if(tickFirst){
+      g.tick(deadline+20)
+      assert.equal(g.cutId,-1)
+    }
+    g.release(deadline+89)
+    assert.equal(g.result,tickFirst?'held':'late')
+    assert.equal(g.cutId,1)
+    assert.equal(g.cast[g.cutId],2)
+    assert.equal(g.lateMs,89)
+    g.release(deadline+120)
+    assert.equal(g.lateMs,89)
+    assert.equal(g.lives,2)
+    assert.equal(g.score,0)
+    assert.equal(g.wins,1)
+  }
+})
+
+test('过时松手不剪断已经烧过刀口的线，持续按住也不自动剪旁线',()=>{
+  for(const n of [3,5,9]){
+    const g=start(n)
+    g.round.moves=[]
+    g.round.target=1
+    g.select(0)
+    const deadline=300+g.round.ignite+g.round.burn
+    g.tick(deadline)
+    g.tick(deadline+60)
+    assert.equal(g.cutId,-1)
+    const h=start(n)
+    assert.equal(cut(h,h.round.burn+89),'late')
+    assert.equal(h.cutId,-1)
+  }
+})
+
+test('同关续剪通过长按保护后立即长线，角色复位前后进度连续',()=>{
+  for(const n of [5,7,9,10]){
+    const g=start(n)
+    cut(g,120)
+    const hold=g.ended+2000
+    g.press(hold,100)
+    assert.equal(g.regrowth(hold+299),0)
+    let previous=0
+    for(let ms=310;ms<=900;ms+=10){
+      g.tick(hold+ms)
+      const progress=g.regrowth(hold+ms)
+      assert.ok(progress>previous&&progress-previous<.03)
+      previous=progress
+    }
+    assert.equal(g.regrowth(hold+1000),1)
+    assert.equal(g.wins,1)
+  }
+})

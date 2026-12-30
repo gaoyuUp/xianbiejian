@@ -26,9 +26,9 @@ export function rope(source:T.Mesh){
   const loose=new LooseFuse()
   const uniform={bow:{value:0},ripple:{value:0},phase:{value:0},front:{value:1.2},bend:{value:0},tip:{value:1}}
   const fallen={path:{value:loose.points},split:{value:0},front:{value:1.2},fade:{value:0}}
-  function strand(detached:boolean){
+  function strand(detached:boolean,standing=uniform){
     const material=(source.material as T.MeshStandardMaterial).clone()
-    material.color.multiplyScalar(1.25)
+    material.color.multiplyScalar(1.55)
     const mesh=new T.Mesh(geometry,material)
     mesh.castShadow=true
     mesh.frustumCulled=false
@@ -36,7 +36,7 @@ export function rope(source:T.Mesh){
     for(const m of [material,mesh.customDepthMaterial]){
       m.customProgramCacheKey=()=>detached?'loose-fuse':'standing-fuse'
       m.onBeforeCompile=shader=>{
-        Object.assign(shader.uniforms,detached?fallen:uniform)
+        Object.assign(shader.uniforms,detached?fallen:standing)
         const params=detached?'uniform vec3 path[25]; uniform float split,fade;':'uniform float bend,ripple,phase,bow,tip;'
         const common='varying float height; uniform float front;'+params+'\n'
         shader.vertexShader=common+shader.vertexShader.replace('#include <begin_vertex>',`
@@ -62,6 +62,8 @@ export function rope(source:T.Mesh){
           if(${detached?'height<split':'height>tip'}||height>front+.46)discard;
         `).replace('#include <color_fragment>',`
           #include <color_fragment>
+          float luma=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));
+          diffuseColor.rgb=max(vec3(0.),mix(vec3(luma),diffuseColor.rgb,1.12));
           float d=height-front+.009*sin(height*310.);
           diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.031,.009,.002),smoothstep(-.01,.016,d));
           diffuseColor.rgb+=vec3(2.8,.46,.06)*(1.-smoothstep(.0,.023,abs(d)));
@@ -84,5 +86,10 @@ export function rope(source:T.Mesh){
   ends.setAttribute('position',new T.Float32BufferAttribute(tips,3))
   ends.setAttribute('color',new T.Float32BufferAttribute(colors,3))
   const fibers=new T.LineSegments(ends,new T.LineBasicMaterial({vertexColors:true}))
-  return {mesh,uniform,fibers,loose,piece,fallen}
+  // Share geometry but keep the departing pair's cut lengths independent.
+  function copyStanding(){
+    const values=T.UniformsUtils.clone(uniform)
+    return {mesh:strand(false,values),uniform:values,fibers:fibers.clone(),offset:new T.Vector3()}
+  }
+  return {mesh,uniform,fibers,loose,piece,fallen,copyStanding}
 }

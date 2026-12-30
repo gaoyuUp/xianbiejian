@@ -3,6 +3,7 @@ import {capPauseMs,cutRemaining,levelBook, plan, position, smooth, type Move, ty
 export type Result = 'cut'|'early'|'wrong'|'none'|'late'|'held'
 export type Records = {best:number,streak:number,level:number,fastest:number,taught:boolean}
 export const defaults:Records={best:0,streak:0,level:1,fastest:0,taught:false}
+const centerDelay=150
 
 export class Game {
   book=levelBook()
@@ -32,6 +33,7 @@ export class Game {
   cast=[0,1,2]
   private demo:Move[]=[]
   private demoSide=0
+  private demoReadyAt=0
   entry:{at:number,keep:number,regrow:number,changed:boolean}|null=null
   points=0
   cleared=false
@@ -50,6 +52,13 @@ export class Game {
   lateMs=0
   get failed(){return !!this.result&&this.result!=='cut'}
 
+  // Only an idle lighter's fake flame may shuffle the three bombs, and not often.
+  scareSwap(now:number,random=Math.random){
+    if(this.down!==null||this.result||this.over||this.level.count!==3)return
+    if(this.demo.length||now<this.demoReadyAt||random()>.72)return
+    this.demo.push({at:now+260,left:this.demoSide,duration:380})
+  }
+
   // Finish an in-flight demonstration, then keep the colors in their new slots.
   demoSwaps(now:number,enabled:boolean){
     const idle=enabled&&this.level.count===3&&this.down===null
@@ -59,10 +68,8 @@ export class Game {
       ;[this.cast[i],this.cast[i+1]]=[this.cast[i+1],this.cast[i]]
       this.demoSide=1-i
       this.demo.length=0
+      this.demoReadyAt=now+4200
     }else if(move&&!idle&&now<move.at-100)this.demo.length=0
-    if(idle&&!this.demo.length){
-      this.demo.push({at:now+(move?2460:1840),left:this.demoSide,duration:380})
-    }
     return this.demo
   }
 
@@ -110,7 +117,7 @@ export class Game {
   }
   arm(now:number){
     if(this.down===null||this.result||this.round||this.time(now)<0)return
-    this.round=plan(this.level,this.assist,!this.seen.has(this.level.n),Math.floor(Math.random()*2**32))
+    this.round=plan(this.level,this.assist,!this.seen.has(this.level.n),Math.floor(Math.random()*2**32),this.wins)
     this.seen.add(this.level.n)
   }
   select(slot:number){
@@ -122,16 +129,21 @@ export class Game {
   aimAt(now:number){
     const side=this.selected-1
     if(this.result)return side
-    return (side+this.preview)*smooth((this.centerAt-now)/150)
+    // Leave the last 70 ms for the rendered spring to settle onto the fuse.
+    return (side+this.preview)*smooth((this.centerAt-now-70)/(centerDelay-70))
   }
   slide(x:number,width:number,now:number){
     const count=this.level.count
     if(this.down===null||this.result||count===1)return
+    if(now>=this.centerAt)this.select(1)
     const dx=x-this.origin
     if(this.selected<0||(count===3&&this.selected===1)){
       const edge=dx<0?this.origin:width-this.origin
       const threshold=Math.max(3,Math.min(14,edge*.5))
-      if(count===3)this.preview=.32*dx/threshold
+      if(count===3){
+        const slack=Math.min(3,threshold*.25)
+        this.preview=.42*Math.sign(dx)*smooth((Math.abs(dx)-slack)/(threshold-slack))
+      }
       if(Math.abs(dx)>=threshold){
         this.select(dx<0?0:count-1)
         this.extreme=x
@@ -147,9 +159,11 @@ export class Game {
       this.select(left?count-1:0)
       this.extreme=x
     }else if(count===3){
-      this.preview=(left?1:-1)*.65*back/threshold
-      if(back>=Math.min(12,space*.34)){
-        if(this.centerAt===Infinity)this.centerAt=now+150
+      this.preview=(left?1:-1)*.8*back/threshold
+      const enter=Math.min(12,space*.34)
+      // A small reversal while resting the finger should not cancel the return.
+      if(back>=(this.centerAt===Infinity?enter:enter*.6)){
+        if(this.centerAt===Infinity)this.centerAt=now+centerDelay
         this.origin=x
       }else this.centerAt=Infinity
     }

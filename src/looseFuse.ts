@@ -15,9 +15,10 @@ export class LooseFuse {
   get lit(){return this.burnMs>0}
   spent=false
   landed=false
+  groundZ=1.38
   ember=new T.Vector3()
 
-  release(now:number,split:number,front:number,fullBurnMs:number,at:(u:number)=>T.Vector3){
+  release(now:number,split:number,front:number,fullBurnMs:number,at:(u:number)=>T.Vector3,kick=2.55){
     this.start=now
     this.split=split
     this.initialFront=front
@@ -32,7 +33,7 @@ export class LooseFuse {
       const u=i/links
       p.copy(at(split+(1-split)*u))
       this.old[i].copy(p)
-      this.old[i].x-=side*(2.55-5.6*u)*step
+      this.old[i].x-=side*(kick-5.6*u)*step
       this.old[i].y-=step*(1.24-.6*u)
     })
   }
@@ -51,7 +52,7 @@ export class LooseFuse {
         b.copy(a)
         a.x+=vx
         a.y+=vy-24*step*step
-        a.z=T.MathUtils.lerp(b.z,1.38+.24*Math.sin(i*.24),smooth(this.frames/55))
+        a.z=T.MathUtils.lerp(b.z,this.groundZ+.24*Math.sin(i*.24),smooth(this.frames/55))
       }
       for(let pass=0;pass<6;pass++){
         for(let i=0;i<links;i++){

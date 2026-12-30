@@ -22,22 +22,19 @@ const strings={
   rushMode:['选好边，快手剪','Pick a side and cut fast','左右を選んですばやく切ろう'],
   endlessBoss:['三只打火机，过两轮','Three lighters, two rounds','ライター３個、２回成功しよう'],
   title:['剪不剪','Fuse Flick','火花カット'],
-  mouse:['按住左键，引线着火再松！','Hold until the fuse lights','左ボタン長押し、火がついたら離す'],
-  touch:['长按屏幕，引线着火再松！','Hold until the fuse lights','画面を長押し、火がついたら離す'],
+  mouse:['按住左键拿起剪刀，别松手！','Hold until the fuse lights','左ボタン長押し、火がついたら離す'],
+  touch:['按住拿起剪刀，别松手！','Hold until the fuse lights','画面を長押し、火がついたら離す'],
   short:['按住不放哦！','Hold a little longer!','もっと長く押して！'],
   wait:['继续按住，等引线着火……','Wait for the fuse to burn…','導火線に火がつくまで待って…'],
-  fire:['着火了，松手！','Release now!','今だ、離して！'],
+  fire:['松手！','Release now!','今だ、離して！'],
   pickMouse:['按住左键左右滑，选择引线','Hold and drag to choose a fuse','左ボタン長押しで左右を選ぶ'],
   chaseMouse:['按住左键滑动，追着火花剪','Hold and drag to follow the spark','左ボタン長押しで火花を追う'],
   switchFuse:['左右滑，换一根','Slide to change fuses','左右にスライドして選ぶ'],
   lastHeart:['最后一颗心！按住重试','Last heart! Hold to retry','最後のライフ！長押しで再挑戦'],
   resume:['再剪断 # 次就过关 · 按住继续','Hold to continue · # left','長押しで続行・あと # 回'],
-  resuming:['继续按住，准备下一剪','Keep holding for the next cut','長押しのまま待とう'],
-  more:['再剪断 # 次就过关','# more to clear','あと # 回でクリア'],
-  aim2:['按住，左右滑动选线','Hold and slide left or right','長押しして左右にスライド'],
+  aim2:['按住左右滑动，选择引线','Hold and slide left or right','長押しして左右にスライド'],
   aim3:['按住滑动，追着火花剪','Slide left, center or right','長押しで左・中央・右を選ぶ'],
   arrows:['按住，用方向键选线','Hold and aim with arrows','矢印キーで選ぶ'],
-  select:['选中着火的线再松手！','Aim at the burning fuse!','火のついた導火線を選んで！'],
   early:['太早了','Too soon','早すぎ'],wrong:['剪错了','Wrong fuse','違うよ'],
   slow:['慢了','Late by','遅れ'],ms:['毫秒','ms','ミリ秒'],reaction:['反应','Time','反応'],
   trueFire:['等引线真着火再松','Wait for the fuse to light','導火線が燃えてから'],
@@ -79,7 +76,16 @@ function lesson(l:Level){
     default:return 'endlessBoss'
   }
 }
+function instruction(l:Level,input:'mouse'|'touch'|'key'){
+  if(l.n===1)return tr(input==='key'?'tutorial':input)
+  if(l.n===2)return tr('fake')
+  if(input==='key')return tr('arrows')
+  if(l.count===3)return tr(input==='mouse'?'chaseMouse':'aim3')
+  return tr(input==='mouse'?'pickMouse':'aim2')
+}
 const knob=el('#knob')
+const tip=el('#tip')
+let iconInput=''
 let previous=''
 el('h1').innerHTML=Array.from(tr('title')).map((s,i)=>'<span style="animation-delay:'+i*.085+'s">'+s+'</span>').join('')
 export function update(g:Game,now:number,input:'mouse'|'touch'|'key',muted:boolean,hint:string,aim:number){
@@ -112,7 +118,10 @@ export function update(g:Game,now:number,input:'mouse'|'touch'|'key',muted:boole
   const stat=(label:'best'|'combo',value:number)=>value?'<span>'+tr(label)+' <b>'+value+'</b></span>':''
   el('#combo').innerHTML=g.combo>1?stat('combo',g.combo):''
   el('#stats').innerHTML=stat('best',g.records.best)+stat('combo',g.records.streak)
-  el('#icon').innerHTML=input==='mouse'?mouse:input==='touch'?touch:''
+  if(iconInput!==input){
+    iconInput=input
+    el('#icon').innerHTML=input==='mouse'?mouse:input==='touch'?touch:''
+  }
   el('#slider').hidden=l.count===1||!!result
   el('#stops circle:nth-child(2)').style.display=l.count===2?'none':''
   for(const [i,id] of ['#al','#ar'].entries()){
@@ -120,8 +129,6 @@ export function update(g:Game,now:number,input:'mouse'|'touch'|'key',muted:boole
     el(id).style.stroke=selected?'#ffcf3a':'#fff4dc'
     el(id).style.opacity=selected||highlight<0?'1':'.45'
   }
-  const choose=input==='key'?'arrows':input==='mouse'?
-    (l.count===3?'chaseMouse':'pickMouse'):(l.count===3?'aim3':'aim2')
   const intro=el('#intro')
   intro.hidden=l.n===1||!!r||g.wins>0
   if(!intro.hidden&&intro.dataset.stage!==l.n+'-'+l.kind){
@@ -130,16 +137,17 @@ export function update(g:Game,now:number,input:'mouse'|'touch'|'key',muted:boole
     el('#stageName').innerHTML=Array.from(title).map((ch,i)=>'<span style="animation-delay:'+i*.07+'s">'+ch+'</span>').join('')
     el('#lesson').textContent=tr(lesson(l))
   }
-  const startTip=input==='key'?'tutorial':input
-  const tip=fire?(l.count>1&&g.selected===-1?'select':'fire'):
-    !r?(g.wins>0&&g.down!==null?'resuming':l.count>1?choose:l.n===2?'fake':startTip):
-    l.n===4&&g.selected<0?'distract':
-    l.count===3?(input==='key'?'arrows':'switchFuse'):
-    l.count===2?(g.selected<0?choose:'watch'):l.n===2?'fake':'wait'
+  let prompt=instruction(l,input)
+  if(fire)prompt=l.n===1?tr('fire'):''
+  else if(!result&&(r||g.wins>0&&g.down!==null)){
+    if(l.n===1)prompt=tr('wait')
+    else if(l.n===4)prompt=tr('distract')
+    else if(l.count===3&&input!=='key')prompt=tr('switchFuse')
+    else if(l.count===2&&g.selected>=0)prompt=tr('watch')
+  }
   const message=el('section')
   message.hidden=!result||g.over
   message.classList.toggle('chase',!!g.chaseCut)
-  el('#tip').textContent=hint||tr(tip)
   el('#actions').hidden=!g.over
   el('#award').hidden=result!=='cut'
   if(result&&r){
@@ -158,12 +166,11 @@ export function update(g:Game,now:number,input:'mouse'|'touch'|'key',muted:boole
       const heading=g.chaseCut?tr('remaining')+' <b>'+(r.burn-reaction)+'</b> '+tr('ms')+'<br>':
         g.cleared?tr('next')+' <b>'+(l.n+1)+'</b><br>':''
       details.innerHTML=heading+tr('reaction')+' '+reaction+' '+tr('ms')
-      const next=g.waitingForHold?(g.resumeAt===null?'resume':'resuming'):'more'
-      el('#tip').textContent=hint||(g.cleared?tr(lesson(g.book(l.n+1))):tr(next).replace('#',String(l.need-g.wins)))
+      prompt=g.cleared?instruction(g.book(l.n+1),input):tr('resume').replace('#',String(l.need-g.wins))
     }else{
       details.innerHTML=g.lateMs?tr('slow')+'<br><b>'+g.lateMs+'</b> '+tr('ms'):
         tr(result==='early'?'trueFire':result==='held'?'rush':'chooseFire')
-      el('#tip').textContent=g.lives?hint||tr(g.lives===1?'lastHeart':g.records.taught?'retryHold':'safe'):''
+      prompt=g.lives?tr(g.lives===1?'lastHeart':g.records.taught?'retryHold':'safe'):''
     }
     if(g.over){
       el('#again').textContent=tr('again')
@@ -171,4 +178,6 @@ export function update(g:Game,now:number,input:'mouse'|'touch'|'key',muted:boole
       showResults(g)
     }
   }
+  const text=g.over?'':hint||prompt
+  if(tip.textContent!==text)tip.textContent=text
 }

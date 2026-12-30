@@ -3,9 +3,20 @@ import {smooth,type Action,type Level} from './levels.ts'
 // Attract-mode cues have no round and cannot start a fuse timer.
 export function idleCue(level:Level,now:number,turn:number,random=Math.random):Action{
   const id=turn%level.lights
-  const slot=level.lights===level.count?id:Math.floor(random()*level.count)
+  const slot=level.lights===level.count?id:level.count===2?turn%2:Math.floor(random()*level.count)
   const types=['tease','dud','lean','tease'] as const
   return {id,slot,type:types[turn%types.length],at:now+1550+random()*1150}
+}
+
+// Negative yaw carries the open lid through the foreground on the way across.
+export function pairYaw(cues:Action[],time:number,initial:number){
+  let yaw=initial
+  for(const a of cues){
+    const start=a.at-(a.pause??0)-(a.pause?610:405)
+    if(time<=start)break
+    yaw+=(-Math.PI*a.slot-yaw)*smooth((time-start)/220)
+  }
+  return yaw
 }
 
 export function gesture(a:Action,time:number){
@@ -25,7 +36,7 @@ export function gesture(a:Action,time:number){
   const spring=Math.sin(Math.PI*smooth((lead+265)/175))*(a.pause?.32:1)
   const light=real||a.type==='tease'
   const off=real?155:110+variation*48
-  const flare=a.pause?.26*smooth(strike/85)+.74*smooth((age+48)/48):smooth(strike/54)
+  const flare=smooth(strike/54)
   const flame=light?flare*(1-smooth((age-off+75)/75)):0
   const strength=lean?.53:a.type==='dud'?.88:1
   return {

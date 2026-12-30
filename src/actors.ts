@@ -1,5 +1,5 @@
 import * as T from 'three'
-import {smooth} from './levels.ts'
+import {clamp,smooth} from './levels.ts'
 
 const mix=T.MathUtils.lerp
 function arc(radius:number,start:number,end:number,thickness:number,color:number){
@@ -12,12 +12,54 @@ function arc(radius:number,start:number,end:number,thickness:number,color:number
 
 const glovePose=[[.69,-.24,.87],[.245,-.47,1.03],[.76,.49,.61]]
 
+export function cheerPose(ms:number,cut:boolean,pair:boolean){
+  const age=ms-(pair?(cut?105:315):205)
+  const duration=pair?420:480
+  const t=clamp(age/duration)
+  const rise=(pair?(cut?.52:.46):.58)*4*t*(1-t)
+  const land=Math.max(0,age-duration)
+  const recoil=Math.sin(land*.023)*Math.exp(-land/135)*(1-smooth((land-190)/120))
+  const windup=age<0?Math.sin(Math.PI*clamp(1+age/100)):0
+  const roll=.49*rise-.105*windup-.135*recoil
+  const blink=pair?0:smooth((ms-70)/60)*(1-smooth((ms-140)/60))
+  // The short stub follows sooner. Landing sends the free end past vertical.
+  let wick=0
+  if(pair){
+    const follow=clamp((age-(cut?52:82))/duration)
+    const swing=(cut?.36:.245)*4*follow*(1-follow)
+    const snap=Math.sin(land*.027)*Math.exp(-land/155)*(1-smooth((land-230)/170))
+    wick=swing-(cut?.43:.34)*snap
+  }
+  return {rise,roll,blink,wick}
+}
+
+export function missPose(ms:number,cut:boolean){
+  const t=ms-(cut?0:95)
+  const cover=smooth((t-400)/215)*(1-smooth((t-1510)/330))
+  const peek=smooth((t-1020)/235)
+  const rub=smooth((ms-1250)/355)
+  return {cover,peek,rub}
+}
+
+// Sample the same uneven bursts at the shell, middle and tip of the wick.
+export function shudder(t:number,id:number){
+  const beat=t*(5.8+.41*id)+id*2.2
+  const strength=.18+.82*smooth(.48+.38*Math.sin(beat)+.29*Math.sin(t*9.1+id))
+  const phase=t*(32+1.7*id)+.86*Math.sin(beat)+id*2.3
+  return strength*(.78*Math.sin(phase)+.22*Math.sin(1.64*phase))
+}
+
 export function face(root:T.Object3D){
   const body=root.children[0],colored=root.children.length>1
   const shell=body.children[0] as T.Mesh<T.BufferGeometry,T.MeshPhysicalMaterial>
   shell.material=shell.material.clone()
-  const paint=shell.material.color.clone().multiplyScalar(.8),coal=new T.Color(0x211c18)
+  const paint=shell.material.color.clone(),coal=new T.Color(0x211c18)
+  if(colored){
+    paint.offsetHSL(0,.06,.045)
+    shell.material.envMapIntensity=.7
+  }
   const roughness=shell.material.roughness
+  const handPose=new T.Vector3()
   const [leftHand,rightHand,teeth,open,grin]=body.children.slice(6,11)
   if(colored)grin.position.set(0,-.155,1.038)
   const smile=arc(.19,1.08,1.92,.036,0xffc58c)
@@ -33,50 +75,56 @@ export function face(root:T.Object3D){
     body.add(drop)
     return {eye,white,pupil,lid,brow,happy,drop}
   })
-  return (sec:number,id:number,gaze:number,run:number,panic:number,joy:number,soot:number,selected:number,pair=false,flinch=0,relief=0,cut=false)=>{
+  return (sec:number,id:number,gaze:number,run:number,panic:number,joy:number,soot:number,selected:number,pair=false,flinch=0,relief=0,cut=false,up=0,gaspNow?:boolean,handsUp=0,handsHead=0,fear=0,fright=0,dazed=0,miss?:ReturnType<typeof missPose>)=>{
     const stride=Math.sin(sec*39+id*Math.PI)
     const effort=Math.abs(run)
     const cheer=sec*(2.7+id*.24)+id*2.1
-    const blink=Math.max(flinch,Math.pow(Math.max(0,Math.sin(sec*(2.14+.085*id)+id*2.75)),104))
+    const blink=Math.max(flinch,!colored&&joy>.7?0:Math.pow(Math.max(0,Math.sin(sec*(2.14+.085*id)+id*2.75)),104))
+    const cover=miss&&!soot?miss.cover:0
+    const peek=miss?.peek??0
+    const rub=dazed*(miss?.rub??0)
     body.children[1].visible=soot===0
     shell.material.color.copy(paint).lerp(coal,soot)
     shell.material.roughness=mix(roughness,.92,soot)
     shell.material.clearcoat=(colored?1:pair?.79:.55)*(1-soot)
-    smile.visible=joy>.16&&relief<.2
+    smile.visible=colored&&joy>.16&&relief<.2
     smile.scale.set(joy*1.17,joy,1)
     eyes.forEach(({eye,white,pupil,lid,brow,happy,drop},i)=>{
       const side=i?1:-1
-      const wide=panic*(1-soot)*(pair?.38:1)
+      const wide=panic*(1-soot)*(colored?1:.64)
       eye.position.x=side*((colored?.307:.347)+.037*wide)
       eye.scale.set((colored?1.1:1)+.3*wide+.05*selected*(1-relief),(colored?1.12:1)+.16*wide+.05*soot,1)
-      happy.visible=joy>.44&&relief<.2
+      happy.visible=colored&&joy>.44&&relief<.2
       white.visible=!happy.visible
-      pupil.visible=!happy.visible&&blink<.38
-      const shut=Math.max(blink,soot*.25)
+      const hidden=cover*(side*gaze>0?1-peek:1)
+      const shut=Math.max(blink,soot*.25,dazed*(i?.12:.22),hidden*.92)
+      pupil.visible=!happy.visible&&shut<.48
       lid.visible=!happy.visible&&shut>.025
       lid.children[0].rotation.x=-1.55+3.08*shut
       // Keep the pupil on the convex eye surface. The inner eye converges
       // slightly; looking up stays visible even as the head leans inward.
       const focus=Math.tanh(gaze)
-      const px=pair?.057*focus-.021*side:colored?.074*focus-.023*side:.044*focus
-      const py=pair?.147-.022*Math.abs(focus)-.134*soot-.016*panic:.113-.111*panic
-      const pz=pair?.11*Math.sqrt(1-(px/.225)**2-(py/.30)**2):.113
-      pupil.position.set(px,py,pz)
-      pupil.scale.setScalar(relief>.2?.85:pair?(.81-.42*panic)*(1-.62*soot):(colored?.81-.62*panic:.94-.73*panic)*(1-.36*soot))
+      const px=colored?(.074+.035*fright)*focus-.023*side:(pair?.068:.078)*focus-.015*side
+      const py=colored?.113-.111*panic+up*(.026+.02*panic):.133-.025*Math.abs(focus)-.10*soot+.094*up
+      const pz=colored?.113:.11*Math.sqrt(Math.max(0,1-(px/.225)**2-(py/.30)**2))
+      if(!colored)pupil.rotation.set(-py*1.12,px*1.8,0)
+      pupil.position.set(px+fear*.004*Math.sin(sec*25+id*1.3),py+fear*.006*Math.sin(sec*22+id*1.7),pz)
+      pupil.scale.setScalar(colored?(relief>.2?.85:(.81-.62*panic)*(1-.36*soot)):
+        ((pair?.84:.93)+.13*joy-.58*panic)*(1-.27*soot))
       if(brow){
-        brow.position.y=.442+.06*wide+.035*joy
-        brow.rotation.z=side*(.36*joy-.33-.15*wide-.14*relief)
+        brow.position.y=.442+.06*wide+.035*joy+.055*fright*(Number(gaspNow===true)-hidden)
+        brow.rotation.z=side*(.36*joy-.33-.15*wide-.14*relief)+fright*(.09*Math.sin(5*sec+id)+.13*dazed)
       }
       drop.visible=panic>.14&&soot===0&&joy<.1
       drop.scale.set(.035,.065,.035).multiplyScalar(panic)
       drop.position.y=.60-.12*((sec*1.6+i*.46+id)%1)
     })
     if(!colored)return
-    const gasp=(id===2&&panic>.29)||(id===0&&panic>.73)
-    teeth.visible=joy<.2&&relief<.2&&soot===0&&!gasp
-    teeth.position.y=-.214-.053*panic
+    const gasp=gaspNow??((id===2&&panic>.29)||(id===0&&panic>.73))
+    teeth.visible=joy<.2&&relief<.2&&(soot===0||dazed>0)&&!gasp
+    teeth.position.y=-.214-.053*panic+.013*fear*Math.sin(sec*39)
     open.visible=joy<.2&&relief<.2&&!teeth.visible
-    open.scale.set(.076,.105+.027*Math.sin(sec*18),.06)
+    open.scale.set(.076+.036*fright,.105+.044*fright+.027*Math.sin(sec*18),.06)
     open.position.z=1.01
     grin.visible=relief>=.2
     grin.scale.set(1.06,relief*(.94+.07*Math.sin(cheer)),1)
@@ -101,6 +149,34 @@ export function face(root:T.Object3D){
         hand.position.z=mix(hand.position.z,cut?.94:.46,relief)
       }
       hand.rotation.z=-side*(worry*(id===2?1.13:.42)+joy*1.6*(1-relief))
+      if(handsUp>0){
+        hand.position.x=mix(hand.position.x,side*(.72+.15*fright),handsUp)
+        hand.position.y=mix(hand.position.y,.34+.03*Math.sin(sec*29+i*2.2+id),handsUp)
+        hand.position.z=mix(hand.position.z,.76,handsUp)
+        hand.rotation.z=mix(hand.rotation.z,-side*.45,handsUp)
+      }
+      if(handsHead>0){
+        hand.position.x=mix(hand.position.x,side*.34,handsHead)
+        hand.position.y=mix(hand.position.y,.88+.025*Math.sin(sec*27+i*1.7+id),handsHead)
+        hand.position.z=mix(hand.position.z,.46,handsHead)
+        hand.rotation.z=mix(hand.rotation.z,-side*.9,handsHead)
+      }
+      if(fright>0){
+        const clasp=fright*(1-handsUp)*(1-handsHead)*(1-dazed)
+        hand.position.lerp(handPose.set(side*.18,-.47,1.02),clasp)
+        if(cover){
+          const lower=side*gaze>0?peek:0
+          hand.position.lerp(handPose.set(side*.34,.12-.50*lower,1.16),cover)
+        }
+        if(dazed){
+          const lift=i?rub:0
+          hand.position.lerp(handPose.set(side*(.96-.5*lift),-.21+lift*(.78+.055*Math.sin(sec*9)),.37+.43*lift),dazed)
+        }
+      }
+      if(fear>0){
+        hand.position.x+=.012*Math.sin(sec*31+i*2.1+id)*fear
+        hand.position.y+=.015*Math.sin(sec*37+i*1.4+id)*fear
+      }
     }
   }
 }
@@ -122,14 +198,14 @@ export class ScissorMotion {
 // The pair shares a close-up. The trio needs room for its arms and running steps.
 export function formation(count:number,width:number){
   if(count===2){
-    const scale=Math.min(.965,width/4.55)
+    const scale=Math.min(.995,width/4.42)
     return {scale,step:2.12*scale}
   }
   if(count===3){
-    const scale=Math.min(.92,width/5.81)
+    const scale=Math.min(.945,width/5.68)
     return {scale,step:1.67*scale}
   }
-  return {scale:1,step:0}
+  return {scale:1.055,step:0}
 }
 
 // A short hesitation on the first side and a pause in the middle make the
@@ -149,6 +225,15 @@ export function demoAim(count:number,seconds:number){
     return mix(from,x,smooth((time-start)/(end-start)))
   }
   return 0
+}
+
+// Stagger the two takeoffs so the incoming trio passes behind them.
+export function pairDeparture(ms:number,index:number){
+  return clamp((ms-index*45)/425)**1.65
+}
+
+export function trioImpact(index:number){
+  return 375+index*60
 }
 
 // Local time is measured from the instant a new actor touches the floor.

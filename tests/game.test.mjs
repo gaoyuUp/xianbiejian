@@ -119,6 +119,51 @@ test('前十关配置、无限关洗牌缓存及难度下限',()=>{
     }
   }
 })
+test('同关按成功次数提速，过关后重新从第一剪开始',()=>{
+  const timings=[[960],[720],[1120],[960],[1440,1320],[1140,1050],[1000,920],[890,820],[1030,940],[970,890,820]]
+  const g=start()
+  for(const [index,rounds] of timings.entries()){
+    assert.equal(g.level.n,index+1)
+    for(const ms of rounds){
+      assert.equal(g.round.burn,ms)
+      assert.equal(cut(g,ms-1),'cut')
+      const next=g.ended+g.cutDuration+100
+      g.tick(next)
+      g.press(next,130)
+      g.tick(next+920)
+    }
+  }
+})
+
+test('失误不叠加提速，重试保留本关进度并获得时间补偿',()=>{
+  const g=start(10)
+  cut(g)
+  const next=g.ended+1500
+  g.press(next,130)
+  g.tick(next+920)
+  assert.equal(g.round.burn,890)
+  assert.equal(cut(g,890),'late')
+  const retry=g.ended+4000
+  g.press(retry,130)
+  g.tick(retry+300)
+  assert.equal(g.wins,1)
+  assert.equal(g.round.burn,1030)
+})
+
+test('无限关的最后一剪保留选线时间，追剪换位结束后仍有时间回中',()=>{
+  const book=levelBook(()=>.4)
+  for(let n=11;n<=160;n++){
+    const l=book(n)
+    const first=plan(l,0,true,42)
+    for(let seed=1;seed<=20;seed++){
+      const last=plan(l,0,false,seed*76543,l.need-1)
+      assert.ok(last.burn<first.burn)
+      assert.ok(last.burn>=(l.count===3?760:500))
+      for(const m of last.moves)assert.ok(last.ignite+last.burn-m.at-m.duration>=220)
+    }
+  }
+})
+
 test('多轮随机计划只有一个真点火，目标和换位一致',()=>{
   const level=levelBook()
   for(let n=1;n<=30;n++)for(let seed=0;seed<100;seed++){
@@ -208,7 +253,7 @@ test('待机只有假动作，盖子先闭合再弹开，假火和受惊反应�
     }
   }
 })
-test('随机慢开盖先悬停小火，突然点线，只有真点火后才可剪',async()=>{
+test('随机慢开盖打火后就是正常火苗，突然点线，只有真点火后才可剪',async()=>{
   const {gesture}=await import('../src/lighter.ts')
   const level=levelBook()
   const pauses=new Set()
@@ -221,7 +266,8 @@ test('随机慢开盖先悬停小火，突然点线，只有真点火后才可�
     const opening=gesture(a,a.at-350-a.pause)
     assert.ok(opening.shut>.25&&opening.shut<.75)
     const hold=gesture(a,a.at-120)
-    assert.ok(hold.flame>0&&hold.flame<.4&&hold.reach<.8)
+    assert.equal(hold.flame,1)
+    assert.ok(hold.reach<.8)
     const hit=gesture(a,a.at)
     assert.equal(hit.flame,1)
     assert.equal(hit.reach,1)
@@ -336,18 +382,30 @@ test('三人构图给两侧和相邻角色留有空隙，双人保持靠近',asy
   }
 })
 
-test('三人演示左右轮换，长按时跑完当前换位，正式回合独立换位和判定',()=>{
+test('三人演示只由打火机吓唬触发换位，冷却期间不再换，长按时跑完当前换位',()=>{
   const g=new Game()
   for(const n of [1,3,5]){
     g.level=g.book(n)
     assert.equal(g.demoSwaps(0,n!==5).length,0)
   }
+  g.level=g.book(5)
+  g.scareSwap(100,()=>.9)
+  assert.equal(g.demoSwaps(100,true).length,0)
+  g.scareSwap(100,()=>0)
   const first=g.demoSwaps(100,true)[0]
   assert.equal(first.left,0)
-  const next=g.demoSwaps(first.at+first.duration,true)[0]
-  assert.equal(next.left,1)
+  assert.equal(first.at,360)
+  g.scareSwap(200,()=>0)
+  assert.equal(g.demoSwaps(200,true).length,1)
+  const done=first.at+first.duration
+  assert.equal(g.demoSwaps(done,true).length,0)
   assert.deepEqual(g.cast,[1,0,2])
   assert.equal(g.round,null)
+  g.scareSwap(done+4100,()=>0)
+  assert.equal(g.demoSwaps(done+4100,true).length,0)
+  g.scareSwap(done+4200,()=>0)
+  const next=g.demoSwaps(done+4200,true)[0]
+  assert.equal(next.left,1)
   const now=next.at+next.duration/2
   g.press(now,150)
   assert.equal(position(g.demoSwaps(now,true),1,now).slot,1.5)
@@ -358,13 +416,15 @@ test('三人演示左右轮换，长按时跑完当前换位，正式回合独�
   assert.ok(g.round.moves.some(m=>m.at<g.round.ignite))
   assert.equal(cut(g),'cut')
 })
-test('按住时取消尚未启动的演示换位',()=>{
+test('按住时取消尚未启动的演示换位，非待机状态不会触发',()=>{
   const g=new Game()
   g.level=g.book(6)
-  g.demoSwaps(0,true)
+  g.scareSwap(0,()=>0)
   g.press(100,100)
   assert.equal(g.demoSwaps(120,true).length,0)
   assert.deepEqual(g.cast,[0,1,2])
+  g.scareSwap(200,()=>0)
+  assert.equal(g.demoSwaps(220,true).length,0)
 })
 
 test('同阵容续关保留换位后的角色和断线位置，新增角色才从上方落下',()=>{
@@ -618,4 +678,150 @@ test('掉帧不推迟刀口判定，最后一心等触底停顿和爆炸结束�
   assert.equal(g.over,false)
   g.tick(deadline+g.explodeAt+940)
   assert.equal(g.over,true)
+})
+
+test('三人剪错后错开捂眼，先露一只眼再放下双手，最后才扶额',async()=>{
+  const {missPose}=await import('../src/actors.ts')
+  assert.equal(missPose(370,true).cover,0)
+  assert.ok(missPose(530,true).cover>missPose(530,false).cover)
+  const hiding=missPose(840,true),peeking=missPose(1380,true),rest=missPose(2200,true)
+  assert.equal(hiding.cover,1)
+  assert.equal(hiding.peek,0)
+  assert.equal(hiding.rub,0)
+  assert.equal(peeking.cover,1)
+  assert.equal(peeking.peek,1)
+  assert.equal(rest.cover,0)
+  assert.equal(rest.rub,1)
+})
+
+test('双人剪对后先后各跳一次，落地后等待长按时不再反复弹跳',async()=>{
+  const {cheerPose}=await import('../src/actors.ts')
+  const pairHop=(ms,cut)=>cheerPose(ms,cut,true).rise
+  assert.ok(pairHop(170,true)>0)
+  assert.equal(pairHop(170,false),0)
+  for(const cut of [true,false]){
+    const heights=Array.from({length:121},(_,i)=>pairHop(i*10,cut))
+    assert.equal(heights[0],0)
+    assert.ok(Math.min(...heights)>=0)
+    assert.ok(Math.max(...heights)>.4)
+    assert.equal(heights.filter((h,i)=>h>heights[i-1]&&h>heights[i+1]).length,1)
+    assert.equal(pairHop(800,cut),0)
+    assert.equal(pairHop(5000,cut),0)
+  }
+})
+
+test('单人先眨眼再起跳，双人腾空时睁眼，落地后停止回摆',async()=>{
+  const {cheerPose}=await import('../src/actors.ts')
+  const solo=ms=>cheerPose(ms,true,false)
+  assert.ok(solo(135).blink>.9)
+  assert.equal(solo(135).rise,0)
+  assert.ok(solo(440).rise>.48)
+  assert.equal(solo(440).blink,0)
+  for(const [cut,pair] of [[true,false],[false,true],[true,true]]){
+    for(let ms=0;ms<1400;ms+=10){
+      const pose=cheerPose(ms,cut,pair)
+      if(pose.rise>0)assert.equal(pose.blink,0)
+      if(ms>1050)assert.equal(pose.roll,0)
+    }
+  }
+})
+
+test('双人庆祝时引线滞后甩起，落地快速反摆并收住',async()=>{
+  const {cheerPose}=await import('../src/actors.ts')
+  for(const cut of [true,false]){
+    const start=cut?105:315
+    const pose=t=>cheerPose(start+t,cut,true)
+    assert.equal(cheerPose(42,cut,true).wick,0)
+    assert.ok(pose(80).wick<pose(80).roll)
+    assert.ok(pose(255).wick>pose(190).wick)
+    assert.ok(pose(420).wick>0)
+    assert.ok(pose(510).wick<-.08)
+    assert.ok(pose(625).wick>0)
+    assert.equal(pose(840).wick,0)
+  }
+  assert.equal(cheerPose(490,true,false).wick,0)
+})
+
+test('双人共用打火机时整机绕竖轴转过侧面，火苗出现前完成转向',async()=>{
+  const {idleCue,pairYaw}=await import('../src/lighter.ts')
+  const book=levelBook()
+  for(const n of [3,4]){
+    const l=book(n)
+    assert.deepEqual([0,1,2,3].map(i=>idleCue(l,0,i,()=>.1).slot),[0,1,0,1])
+    const sides=new Set()
+    for(let seed=0;seed<100;seed++){
+      const r=plan(l,0,true,seed*76543)
+      const cues=r.actions
+      if(cues.length>2)assert.notEqual(cues[0].slot,cues[1].slot)
+      let from=0
+      for(const a of cues){
+        const lead=a.at-(a.pause??0)
+        const dest=-Math.PI*a.slot
+        const samples=[]
+        for(let t=lead-750;t<=lead-105;t+=10)samples.push(pairYaw(cues,t,0))
+        if(from!==dest)assert.ok(samples.some(y=>Math.abs(Math.cos(y))<.12))
+        assert.ok(Math.abs(pairYaw(cues,lead-105,0)-dest)<1e-8)
+        from=dest
+      }
+      assert.ok(Math.abs(pairYaw(cues,r.ignite,0)+r.target*Math.PI)<1e-8)
+      sides.add(r.target)
+    }
+    assert.equal(sides.size,2)
+  }
+})
+
+test('三人回中允许轻微手抖，落到中间后不会继续漂移',()=>{
+  for(const side of [-1,1]){
+    const g=start(5)
+    const x=130+side*50
+    g.slide(x,390,320)
+    g.slide(x-side*13,390,360)
+    g.slide(x-side*10,390,430)
+    g.tick(510)
+    assert.equal(g.selected,1)
+    g.slide(x-side*12,390,516)
+    assert.equal(g.aimAt(516),0)
+    g.slide(x-side*26,390,530)
+    assert.equal(g.selected,1-side)
+  }
+})
+
+test('三人回中时两侧对称，确认前剪刀已贴近中间且不过冲',async()=>{
+  const {ScissorMotion}=await import('../src/actors.ts')
+  for(const fps of [30,60,120])for(const side of [-1,1]){
+    const g=start(6),s=new ScissorMotion()
+    const x=130+side*50
+    g.slide(x,390,320)
+    s.x=side
+    g.slide(x-side*13,390,380)
+    let previous=1
+    for(let i=1;i<=Math.ceil(.15*fps);i++){
+      const now=380+i*1000/fps
+      g.tick(now)
+      const current=side*s.update(g.aimAt(now),1/fps,40)
+      assert.ok(current<=previous&&current>=0)
+      previous=current
+    }
+    assert.equal(g.selected,1)
+    assert.ok(previous<.055)
+  }
+})
+
+test('双人升到三人时两组短暂同框，旧角色依次离场，新角色落地前已让开',async()=>{
+  const {pairDeparture,trioImpact,arrival}=await import('../src/actors.ts')
+  const g=start(4)
+  cut(g)
+  g.tick(g.ended+g.cutDuration)
+  assert.equal(g.level.count,3)
+  assert.ok(g.entry.changed&&g.entry.keep===0)
+  assert.equal(pairDeparture(0,0),0)
+  assert.ok(pairDeparture(300,0)>pairDeparture(300,1))
+  for(const i of [0,1]){
+    assert.ok(pairDeparture(300,i)>.1&&pairDeparture(300,i)<.8)
+    assert.equal(pairDeparture(470,i),1)
+  }
+  for(const i of [0,1,2]){
+    assert.ok(arrival(300-trioImpact(i)).drop<.85)
+    if(i>0)assert.ok(trioImpact(i)>trioImpact(i-1))
+  }
 })

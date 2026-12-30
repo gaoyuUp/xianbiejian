@@ -55,14 +55,17 @@ export function fuseHeight(elapsed:number,burn:number,split:number){
 
 export type Move={at:number,duration:number,left:number}
 export type Action={at:number,id:number,slot:number,type:'lean'|'dud'|'tease'|'sweep'|'ignite',pause?:number}
-export function plan(l:Level,assist:number,first:boolean,seed:number){
+export function plan(l:Level,assist:number,first:boolean,seed:number,wins=0){
   let state=seed
   function random(){
     state=(Math.imul(1664525,state)+1013904223)>>>0
     return state/4294967296
   }
   const pick=(n:number)=>Math.floor(random()*n)
-  const burn=Math.round(Math.max(410,l.ms*.8)*(1+.16*assist)/10)*10
+  // Leave room for the next cut even when endless levels reach their time floor.
+  const floor=(l.count===3?760:500)+40*(l.need-1-wins)
+  const windowMs=l.ms*.8*(l.n>8?.93:1)*.92**wins
+  const burn=Math.round(Math.max(floor,windowMs)*(1+.16*assist)/10)*10
   const spice=l.spice/(1+assist)
   const ignite=Math.round(l.n===1?2200+random()*1000:
     (l.swaps?2450:1450)+(l.n===3&&first?1000:0)+random()*1700+spice*700)
@@ -95,6 +98,7 @@ export function plan(l:Level,assist:number,first:boolean,seed:number){
     for(let j=0;j<l.lights;j++)if(chorus||j===id)
       actions.push({at,id:j,slot:l.lights===l.count?j:chorus?j*2:pick(l.count),type:chorus?(i===0?'dud':'tease'):type})
   }
+  if(l.count===2&&l.lights===1&&actions.length>=2)actions[1].slot=1-actions[0].slot
   actions.push({at:ignite,id:real,slot,type:'ignite',pause})
   if(l.swaps){
     const at=ignite+Math.max(120,burn*(.15+random()*.11))

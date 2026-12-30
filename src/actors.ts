@@ -55,8 +55,8 @@ export function face(root:T.Object3D){
   shell.material=shell.material.clone()
   const paint=shell.material.color.clone(),coal=new T.Color(0x211c18)
   if(colored){
-    paint.offsetHSL(0,.06,.045)
-    shell.material.envMapIntensity=.7
+    paint.offsetHSL(0,.04,0).multiplyScalar(.72)
+    shell.material.envMapIntensity=.56
   }
   const roughness=shell.material.roughness
   const handPose=new T.Vector3()
@@ -86,7 +86,7 @@ export function face(root:T.Object3D){
     body.children[1].visible=soot===0
     shell.material.color.copy(paint).lerp(coal,soot)
     shell.material.roughness=mix(roughness,.92,soot)
-    shell.material.clearcoat=(colored?1:pair?.79:.55)*(1-soot)
+    shell.material.clearcoat=(colored?.78:.32)*(1-soot)
     smile.visible=colored&&joy>.16&&relief<.2
     smile.scale.set(joy*1.17,joy,1)
     eyes.forEach(({eye,white,pupil,lid,brow,happy,drop},i)=>{

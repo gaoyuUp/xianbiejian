@@ -2,7 +2,7 @@ import * as T from 'three'
 import {library,load,first} from './models.ts'
 import {arrival,demoAim,face,formation,missPose,cheerPose,shudder,ScissorMotion,pairDeparture,trioImpact} from './actors.ts'
 import {stage} from './stage.ts'
-import {Effects,flame,explosion,fuelWindow} from './effects.ts'
+import {Effects,flame,explosion,fuelWindow,fuseSpark} from './effects.ts'
 import {rope} from './rope.ts'
 import {FuelMotion,gesture,idleCue,pairYaw} from './lighter.ts'
 import {capPauseMs,clamp,fuseHeight,fuseTailMs,position,smooth,type Round,type Action} from './levels.ts'
@@ -36,9 +36,8 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
     const body=a.root.children[0]
     if(name==='cartoon-bomb'){
       const shell=(body.children[0] as T.Mesh<T.BufferGeometry,T.MeshPhysicalMaterial>).material
-      shell.color.set(0x00282b)
-      shell.specularIntensity=.33
-      shell.clearcoat=.55
+      shell.color.set(0x000f12)
+      shell.specularIntensity=.16
     }
     const animate=face(a.root)
     const shadow=new T.Mesh(new T.PlaneGeometry(4.4,4.4),new T.MeshBasicMaterial({
@@ -117,15 +116,8 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
     }
   }
   const fx=new Effects(scene,map)
-  const rays=new T.Shape()
-  for(let i=0;i<20;i++){
-    const a=i*Math.PI/10,r=i%2?.114:i%4?.34:.51
-    rays.lineTo(r*Math.cos(a),r*Math.sin(a))
-  }
-  const spark=new T.Mesh(new T.ShapeGeometry(rays),new T.MeshBasicMaterial({
-    color:0xffed94,blending:T.AdditiveBlending,transparent:true,depthWrite:false,side:T.DoubleSide
-  }))
-  const halo=new T.Sprite(new T.SpriteMaterial({map,color:0xffac30,blending:T.AdditiveBlending,depthWrite:false}))
+  const spark=fuseSpark()
+  const halo=new T.Sprite(new T.SpriteMaterial({map,color:0xff9520,opacity:.55,blending:T.AdditiveBlending,depthWrite:false}))
   scene.add(spark,halo)
   const ember=spark.clone(),coalGlow=halo.clone()
   const emberLight=new T.PointLight(0xff8225,0,2.8)
@@ -163,7 +155,7 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
     for(const a of [...lights,...guests,...signs])a.model.visible=false
     for(const a of ropes)a.mesh.visible=a.fibers.visible=a.piece.visible=false
     bombs.forEach(b=>b.model.visible=b.shadow.visible=false)
-    fx.mesh.visible=false
+    fx.mesh.visible=fx.sparks.visible=false
     fx.smoke.forEach(s=>s.visible=false)
     for(const [i,index] of [0,4,1].entries()){
       const {model,body,animate,shadow}=bombs[index]
@@ -211,7 +203,7 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
       return 0
     }
     overSince=0
-    fx.mesh.visible=scissors.model.visible=true
+    fx.mesh.visible=fx.sparks.visible=scissors.model.visible=true
     const dt=Math.max(0,Math.min(.06,(now-last)/1000))
     last=now
     if(dt>.039)slow++
@@ -290,9 +282,9 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
     camera.position.set(sway*.11+shake*Math.sin(now),focusY+(6-focusY)/zoom+shake*Math.cos(now),distanceZ/zoom)
     camera.lookAt(.035*sway,focusY,0)
     camera.updateProjectionMatrix()
-    key.intensity=burning?1.17:2.6-charred*1.82
-    scene.environmentIntensity=burning?.34:.92-.71*charred
-    dim.value=(burning?.52:1)+motion*(flash*.53+bright*.12)
+    key.intensity=burning?.91:2.6-charred*1.82
+    scene.environmentIntensity=burning?.20:.92-.71*charred
+    dim.value=(burning?.36:1)+motion*(flash*.53+bright*.12)
     // Make room for the lighters beside the wicks without stretching them on press.
     const fullRow=n>1&&l.lights===n
     const top=n===1?7.26:fullRow?(n===2?6.72:6.08):n===2?7:6.56
@@ -801,13 +793,13 @@ export async function setup(canvas:HTMLCanvasElement,sound:Sound,progress:(fract
       halo.visible=spark.visible=true
       spark.position.copy(p)
       spark.rotation.z=motion*sec*3.8
-      spark.scale.setScalar(atCap?.41:.89+bright*.55+motion*Math.sin(sec*40)*.09)
+      spark.scale.setScalar(atCap?.44:1.05+bright*.35+motion*Math.sin(sec*40)*.09)
       halo.position.copy(p)
-      halo.scale.setScalar(atCap?.95:1.72+bright*1.7)
+      halo.scale.setScalar(atCap?.95:2.05+bright*.75)
       glow.position.copy(p).z+=.38
-      glow.intensity=atCap?1.2:2+bright*5
+      glow.intensity=atCap?1.3:3.35+bright*3.65
       if(at(r!.ignite)||early&&after(g.blastDelay-r!.burn))fx.burst(p,'spark',46)
-      if(!atCap)fx.burst(p,'spark',Math.ceil(dt*83))
+      if(!atCap)fx.burst(p,'spark',Math.floor(dt*170+Math.random()))
       if(Math.random()<dt*18)fx.burst(p,'smoke',1)
     }
     ember.visible=coalGlow.visible=false

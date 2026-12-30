@@ -65,8 +65,11 @@ export function rope(source:T.Mesh){
           float luma=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));
           diffuseColor.rgb=max(vec3(0.),mix(vec3(luma),diffuseColor.rgb,1.12));
           float d=height-front+.009*sin(height*310.);
-          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.031,.009,.002),smoothstep(-.01,.016,d));
-          diffuseColor.rgb+=vec3(2.8,.46,.06)*(1.-smoothstep(.0,.023,abs(d)));
+          diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*.035+vec3(.012,.003,0.),smoothstep(-.01,.016,d));
+        `).replace('#include <emissivemap_fragment>',`
+          #include <emissivemap_fragment>
+          float ember=height-front;
+          totalEmissiveRadiance+=vec3(1.,.21,.012)*exp(-abs(ember)*(ember>0.?14.:45.));
         `)
       }
     }

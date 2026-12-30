@@ -35,19 +35,43 @@ export function flame(){
   return mesh
 }
 
+export function fuseSpark(){
+  return new T.Mesh(new T.PlaneGeometry(1.5,1.5),new T.ShaderMaterial({
+    transparent:true,blending:T.AdditiveBlending,depthWrite:false,
+    vertexShader:`varying vec2 p;
+      void main(){p=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+    fragmentShader:`varying vec2 p;
+      void main(){
+        float r=length(p),a=atan(p.y,p.x);
+        float rays=pow(.5+.5*cos(9.*a+.8*sin(5.*a)),11.);
+        float heat=exp(-r*r*10.);
+        float core=1.-smoothstep(.12,.27,r+.018*sin(7.*a));
+        vec3 color=vec3(1.,.39,.055)*heat+vec3(1.,.94,.78)*core;
+        color+=vec3(1.,.71,.24)*rays*(1.-smoothstep(.13,.91,r));
+        gl_FragColor=vec4(color,1.);
+      }`
+  }))
+}
+
 type Kind='spark'|'smoke'|'paper'|'fiber'|'debris'
 export class Effects{
   mesh=new T.InstancedMesh(new T.BoxGeometry(),new T.MeshBasicMaterial(),320)
+  sparks:T.InstancedMesh
   smoke:T.Sprite[]=[]
   particles=Array.from({length:320},()=>({
     p:new T.Vector3(),v:new T.Vector3(),color:new T.Color(),life:0,max:0,size:0,kind:'spark' as Kind
   }))
   cursor=0
   dummy=new T.Object3D()
+  private tint=new T.Color()
   reduced=false
   constructor(scene:T.Scene,map:T.Texture){
     this.mesh.frustumCulled=false
-    scene.add(this.mesh)
+    this.sparks=new T.InstancedMesh(new T.PlaneGeometry(),new T.MeshBasicMaterial({
+      map,transparent:true,opacity:1.85,blending:T.AdditiveBlending,depthWrite:false
+    }),this.particles.length)
+    this.sparks.frustumCulled=false
+    scene.add(this.mesh,this.sparks)
     for(let i=0;i<22;i++){
       const s=new T.Sprite(new T.SpriteMaterial({map,transparent:true,depthWrite:false}))
       s.visible=false
@@ -66,13 +90,14 @@ export class Effects{
       if(kind==='paper'){a.v.x=-Math.sign(p.x)*r()*5;a.v.y=4+r()*6}
       a.life=a.max=kind==='paper'?1.6:kind==='smoke'?.85:.23+r()*.27
       a.size=.014+r()*.026
-      a.color.set(kind==='paper'?[0xff5271,0xffcb24,0x8dffb4,0xfff4dc,0x93a7ff][i%5]:
-        kind==='fiber'?0xffe2ae:kind==='debris'?0x262331:kind==='smoke'?0xccc7ba:i%2?0xff8522:0xfff082)
+      if(kind!=='spark')a.color.set(kind==='paper'?[0xff5271,0xffcb24,0x8dffb4,0xfff4dc,0x93a7ff][i%5]:
+        kind==='fiber'?0xffe2ae:kind==='debris'?0x262331:0xccc7ba)
     }
   }
   update(dt:number){
     const d=this.dummy
-    let count=0,clouds=0
+    let count=0,clouds=0,sparks=0
+    const tint=this.tint
     for(const a of this.particles){
       if(a.life<=0)continue
       a.life-=dt
@@ -95,18 +120,25 @@ export class Effects{
       d.position.copy(a.p)
       const size=a.size*Math.sqrt(f)
       if(a.kind==='spark'){
-        d.scale.set(size,size*(2+a.v.length()),size)
+        d.scale.set(.021+size,.115+size*(2+a.v.length()),1)
         d.rotation.set(0,0,-Math.atan2(a.v.x,a.v.y))
-      }else{
-        d.scale.set(size*3,size*(a.kind==='fiber'?1:5),size)
-        d.rotation.set(f*15,f*9,a.p.x+f*14)
+        d.updateMatrix()
+        this.sparks.setMatrixAt(sparks,d.matrix)
+        tint.setRGB(1,.12+.78*f*f,.015+.48*f*f).multiplyScalar(Math.min(1.5,4*f))
+        this.sparks.setColorAt(sparks++,tint)
+        continue
       }
+      d.scale.set(size*3,size*(a.kind==='fiber'?1:5),size)
+      d.rotation.set(f*15,f*9,a.p.x+f*14)
       d.updateMatrix()
       this.mesh.setMatrixAt(count,d.matrix)
       this.mesh.setColorAt(count++,a.color)
     }
     for(let i=clouds;i<this.smoke.length;i++)this.smoke[i].visible=false
     this.mesh.count=count
+    this.sparks.count=sparks
+    this.sparks.instanceMatrix.needsUpdate=true
+    if(this.sparks.instanceColor)this.sparks.instanceColor.needsUpdate=true
     this.mesh.instanceMatrix.needsUpdate=true
     if(this.mesh.instanceColor)this.mesh.instanceColor.needsUpdate=true
   }
